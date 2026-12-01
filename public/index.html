@@ -127,7 +127,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 /* TABS */
 .tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(11,20,48,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 8px calc(6px + var(--safe-b));z-index:5}
 .tabs div{max-width:560px;margin:0 auto;display:flex;gap:4px}
-.tabs a{flex:1;text-align:center;padding:12px 2px;border-radius:14px;color:var(--muted);text-decoration:none;font-family:var(--display);font-size:22px;letter-spacing:.04em}
+.tabs a{flex:1;text-align:center;padding:12px 2px;border-radius:14px;color:var(--muted);text-decoration:none;font-family:var(--display);font-size:20px;letter-spacing:.03em}
 .tabs a.on{background:var(--surface2);color:var(--gold)}
 .now{background:var(--gold);color:#2A1B00}
 .now .label{color:#7A4B00}
@@ -160,6 +160,25 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 .ready .stats .stat b{font-size:32px;color:var(--ink)}
 .ready .stat .up{color:var(--good)} .ready .stat .down{color:var(--coral)}
 .ready .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* MENTE */
+.agenda{display:flex;flex-direction:column;gap:8px}
+.ev{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:14px;background:var(--surface2)}
+.ev time{font-family:var(--display);font-size:22px;min-width:92px;color:var(--gold);font-variant-numeric:tabular-nums;line-height:1.1}
+.ev b{display:block;font-weight:700}
+.ev .s{font-size:14px;color:var(--muted)}
+.ev.past{opacity:.45}
+.ev.nowev{outline:2px solid var(--gold)}
+.dayh{font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-top:6px}
+.todo{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface2)}
+.todo .box{width:28px;height:28px;border-radius:9px;border:3px solid var(--muted);flex:none;display:grid;place-items:center;font-weight:800}
+.todo.done{opacity:.5} .todo.done span.t{text-decoration:line-through}
+.todo span.t{flex:1;font-weight:600}
+.todo .pr{min-width:40px;height:36px;border-radius:10px;background:var(--bg);font-weight:800;color:var(--muted)}
+.todo .pr.on{background:var(--coral);color:#fff}
+.todo .del{width:36px;height:36px;border-radius:10px;color:var(--muted);font-size:20px}
+.addrow{display:flex;gap:8px} .addrow input{flex:1}
+.pillbtns{display:flex;flex-direction:column;gap:8px}
+.pillbtns button{text-align:left;padding:14px;border-radius:14px;background:var(--surface2);font-weight:600;font-size:16px}
 @media (prefers-reduced-motion:no-preference){.bar i{transition:width .4s ease}.check{transition:background .15s}}
 @media (max-width:370px){.phrase{font-size:48px}.train h2{font-size:40px}}
 </style>
@@ -221,11 +240,45 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   </section>
 </main>
 
+<!-- MENTE -->
+<main id="v-mente" class="wrap hidden">
+  <div class="pagehead"><h1>Testa e agenda</h1><div class="muted small" style="margin-top:6px">Impegni, cose da fare e stress: il coach ti aiuta a mettere in ordine.</div></div>
+  <section class="card" id="agendacard"></section>
+  <section class="card">
+    <h2>Cose da fare</h2>
+    <form class="addrow" id="todoform"><input id="todoin" placeholder="Aggiungi… (es. verbale collegio)" aria-label="Nuova cosa da fare" autocomplete="off"><button class="btn gold" type="submit">+</button></form>
+    <div class="agenda" id="todolist"></div>
+    <p class="small muted" style="margin:0">Tocca <b>!</b> per segnare le priorità. Il coach vede la lista e l'agenda.</p>
+  </section>
+  <section class="card now">
+    <div class="label">Fammi un piano</div>
+    <h2>Come organizzo le cose?</h2>
+    <div>Il coach incrocia impegni, cose da fare e readiness di oggi.</div>
+    <div class="row">
+      <button class="btn dark" data-ask="Pianifica la mia giornata di oggi: guarda agenda, cose da fare e readiness. Dimmi le 3 cose più importanti, in che finestre di tempo farle, cosa rimandare o delegare.">Oggi</button>
+      <button class="btn dark" data-ask="Pianifica la mia giornata di domani con agenda e cose da fare. Dove metto l'allenamento e cosa preparo stasera?">Domani</button>
+      <button class="btn dark" data-ask="Guarda la mia settimana: dove sono i giorni più pesanti, dove trovo spazio per allenamento, famiglia e recupero? Cosa sposterei?">Settimana</button>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Quando serve</h2>
+    <div class="pillbtns">
+      <button data-ask="Sono nervoso e carico in questo momento. Guidami in un esercizio breve per scaricare, poi aiutami a capire cosa c'è sotto.">Sono nervoso: aiutami a scaricare</button>
+      <button data-ask="Ho troppe cose e mi sento sommerso. Aiutami a capire cosa mollare, cosa delegare e da cosa ripartire.">Ho troppe cose: cosa mollo?</button>
+      <button data-ask="Non riesco a staccare dal lavoro quando torno a casa. Dammi una strategia concreta per la transizione.">Non riesco a staccare dal lavoro</button>
+      <button data-ask="Dammi un'idea concreta e realistica per un momento di qualità con mia moglie questa settimana, guardando i miei impegni.">Tempo di qualità con mia moglie</button>
+      <button data-ask="Come possiamo dividere meglio il carico a casa con Sofia, tenendo conto dei miei orari? Proponimi come parlarne con mia moglie senza che diventi una discussione.">Dividere meglio il carico a casa</button>
+      <button data-ask="Mi sento giù o svuotato in questi giorni. Aiutami a capire cosa sta succedendo e da dove ripartire.">Mi sento giù o svuotato</button>
+    </div>
+    <p class="small muted" style="margin:0">Il coach usa strumenti di terapia breve e cognitivo-comportamentale, ma non sostituisce un collega. Se l'umore resta basso per settimane, parlane con qualcuno di cui ti fidi. In emergenza: 112.</p>
+  </section>
+</main>
+
 <!-- COACH -->
 <main id="v-coach" class="wrap hidden">
   <div class="pagehead coachhead">
     <div class="avatar">AB</div>
-    <div><h1 style="font-size:52px">Il tuo coach</h1><div class="muted small">Conosce il tuo piano e i dati di oggi</div></div>
+    <div><h1 style="font-size:52px">Il tuo coach</h1><div class="muted small">Conosce piano, readiness, agenda e cose da fare</div></div>
   </div>
   <div class="quick" id="quick">
     <button>Oggi sono a pezzi, cosa faccio?</button>
@@ -234,6 +287,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     <button>Sono nervoso dopo il lavoro</button>
     <button>Sostituiscimi un esercizio</button>
     <button>Come sta andando la settimana?</button>
+    <button>Organizzami la giornata</button>
   </div>
   <div class="msgs" id="msgs"></div>
   <div class="coachpad"></div>
@@ -361,6 +415,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 <nav class="tabs" aria-label="Sezioni">
   <div>
     <a href="#oggi" id="t-oggi" class="on">Oggi</a>
+    <a href="#mente" id="t-mente">Mente</a>
     <a href="#coach" id="t-coach">Coach</a>
     <a href="#storico" id="t-storico">Progressi</a>
     <a href="#cibo" id="t-cibo">Cibo</a>
@@ -785,6 +840,67 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     document.getElementById("cal").innerHTML=h;
   }
 
+  // ---------- MENTE: agenda (Google Calendar via iCal) + cose da fare ----------
+  var LSCAL="andrea-coach-cal-v1", LSTD="andrea-coach-todo-v1";
+  var cal=load(LSCAL,null), todos=load(LSTD,[]), calBusy=false;
+  function hhmm(iso){ return iso.slice(11,16); }
+  function evDay(iso){ return iso.slice(0,10); }
+  async function syncCal(force){
+    var tk=syncToken(); if(!tk||calBusy) return;
+    if(!force && cal && cal.at && Date.now()-cal.at<15*60*1000) return;
+    calBusy=true;
+    try{
+      var r=await fetch("/api/calendar?days=7",{headers:{authorization:"Bearer "+tk},cache:"no-store"});
+      var d=await r.json().catch(function(){return {};});
+      if(r.ok){ cal={at:Date.now(),calendars:d.calendars||0,events:d.events||[],errors:d.errors||null}; store(LSCAL,cal); }
+      else if(cal) { cal.error=d.error; }
+      else cal={at:0,calendars:0,events:[],error:d.error};
+    }catch(e){}
+    calBusy=false; if(view()==="mente") renderMente();
+  }
+  function evsOn(k){ return cal&&cal.events ? cal.events.filter(function(e){ return evDay(e.start)===k || (e.allDay && evDay(e.start)<=k && evDay(e.end)>k); }) : []; }
+  function evLine(e){ return (e.allDay?"tutto il giorno":hhmm(e.start)+"–"+hhmm(e.end))+" "+e.title+(e.loc?" ("+e.loc+")":""); }
+  function renderAgendaList(k,label){
+    var l=evsOn(k), now=new Date(), nk=key(today()), nm=pad(now.getHours())+":"+pad(now.getMinutes());
+    if(!l.length) return '<div class="dayh">'+label+'</div><div class="small muted">Niente in agenda.</div>';
+    return '<div class="dayh">'+label+'</div>'+l.map(function(e){
+      var past = k===nk && !e.allDay && hhmm(e.end)<=nm && evDay(e.end)===k, cur = k===nk && !e.allDay && hhmm(e.start)<=nm && (hhmm(e.end)>nm || evDay(e.end)>k);
+      return '<div class="ev'+(past?' past':'')+(cur?' nowev':'')+'"><time>'+(e.allDay?"Giorno":hhmm(e.start))+'</time><div><b>'+esc(e.title)+'</b><span class="s">'+(e.allDay?"Tutto il giorno":hhmm(e.start)+"–"+hhmm(e.end))+(e.loc?" · "+esc(e.loc):"")+'</span></div></div>';
+    }).join("");
+  }
+  function renderMente(){
+    var ac=document.getElementById("agendacard"), tk=syncToken();
+    var form='<details'+(cal&&cal.calendars?'':' open')+'><summary class="small">'+(cal&&cal.calendars?"Cambia calendari":"Collega Google Calendar")+'</summary>'+
+      '<ol class="plain small"><li>Da computer apri Google Calendar → ⚙️ Impostazioni.</li><li>A sinistra scegli il calendario → «Integra calendario».</li><li>Copia «Indirizzo segreto in formato iCal» (finisce con .ics).</li><li>Incollalo qui. Più calendari: uno per riga.</li></ol>'+
+      '<textarea id="icsin" rows="3" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocapitalize="off" spellcheck="false"></textarea>'+
+      '<div class="row" style="margin-top:8px;display:flex;gap:8px"><button class="btn gold" data-act="saveics">Salva</button>'+(cal&&cal.calendars?'<button class="btn ghost" data-act="clearics">Scollega</button>':'')+'</div><div class="small" id="icsstatus"></div></details>';
+    if(!tk){ ac.innerHTML='<div class="label">Agenda</div><h2>Prima collega la sincronizzazione</h2><div class="small muted">Nella scheda Oggi, card Readiness → «Sincronizzazione automatica»: inserisci il codice. Poi qui colleghi Google Calendar.</div>'; }
+    else {
+      var t=today(), body = cal&&cal.calendars ? renderAgendaList(key(t),"Oggi")+renderAgendaList(key(addDays(t,1)),"Domani") : '';
+      var err = cal&&(cal.error||cal.errors) ? '<div class="small" style="color:var(--coral)">'+esc(cal.error||cal.errors.join(", "))+'</div>' : '';
+      var upd = cal&&cal.at ? '<span class="small muted">Aggiornata '+new Date(cal.at).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"})+'</span>' : '';
+      ac.innerHTML='<div class="label">Agenda · Google Calendar</div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2>Oggi e domani</h2><button class="btn ghost" data-act="synccal">Aggiorna</button></div>'+
+        (body?'<div class="agenda">'+body+'</div>':'')+err+upd+form;
+    }
+    var open=todos.filter(function(x){return !x.d;}).sort(function(a,b){return (b.p||0)-(a.p||0)||a.c-b.c;});
+    var done=todos.filter(function(x){return x.d && Date.now()-x.d<3*86400000;}).sort(function(a,b){return b.d-a.d;});
+    document.getElementById("todolist").innerHTML = (open.length||done.length) ? open.concat(done).map(function(x){
+      return '<div class="todo'+(x.d?' done':'')+'" data-id="'+x.id+'"><button class="box" data-td="toggle" aria-label="Fatto">'+(x.d?'✓':'')+'</button><span class="t">'+esc(x.t)+'</span><button class="pr'+(x.p?' on':'')+'" data-td="prio" aria-label="Priorità">!</button><button class="del" data-td="del" aria-label="Elimina">×</button></div>';
+    }).join("") : '<div class="small muted">Lista vuota. Scarica qui la testa: una cosa per riga.</div>';
+  }
+  function saveTodos(){ todos=todos.filter(function(x){ return !x.d || Date.now()-x.d<30*86400000; }); store(LSTD,todos); }
+  function todoCtx(){
+    var open=todos.filter(function(x){return !x.d;}).sort(function(a,b){return (b.p||0)-(a.p||0);});
+    if(!open.length) return "Cose da fare: lista vuota.";
+    return "Cose da fare aperte ("+open.length+"): "+open.slice(0,25).map(function(x){ return (x.p?"[PRIORITÀ] ":"")+x.t+" (da "+Math.max(0,Math.round((Date.now()-x.c)/86400000))+" gg)"; }).join("; ")+".";
+  }
+  function agendaCtx(){
+    if(!cal||!cal.calendars) return "Agenda: Google Calendar non collegato.";
+    var t=today(), lines=[];
+    for(var i=0;i<7;i++){ var d=addDays(t,i), l=evsOn(key(d)); lines.push((i===0?"Oggi":i===1?"Domani":cap(GIORNI[d.getDay()]))+" "+d.getDate()+": "+(l.length?l.map(evLine).join("; "):"libero")); }
+    return "Agenda (Google Calendar, ora "+pad(new Date().getHours())+":"+pad(new Date().getMinutes())+"):\n"+lines.join("\n");
+  }
+
   // ---------- COACH ----------
   function context(){
     var t=today(), k=key(t), e=entries[k]||{c:{}}, p=plan(t), it=items(t), lines=[];
@@ -800,6 +916,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     } else lines.push("Dati Apple Salute di oggi: non importati.");
     lines.push("Fatto oggi: "+(it.filter(function(i){return e.c&&e.c[i.k];}).map(function(i){return i.b;}).join(", ")||"niente ancora")+".");
     lines.push("Da fare: "+(it.filter(function(i){return !(e.c&&e.c[i.k]);}).map(function(i){return i.b;}).join(", ")||"niente")+".");
+    lines.push(agendaCtx());
+    lines.push(todoCtx());
     lines.push("Ultimi 7 giorni:");
     for(var i=6;i>=0;i--){
       var d=addDays(t,-i), x=entries[key(d)]; if(!x) continue;
@@ -840,12 +958,12 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     window.scrollTo(0,document.body.scrollHeight);
   }
   // ---------- ROUTING ----------
-  var VIEWS=["oggi","coach","storico","cibo"];
+  var VIEWS=["oggi","mente","coach","storico","cibo"];
   function view(){ var h=(location.hash||"#oggi").slice(1); if(VIEWS.indexOf(h)<0) h="oggi";
     VIEWS.forEach(function(v){ document.getElementById("v-"+v).classList.toggle("hidden",v!==h); document.getElementById("t-"+v).classList.toggle("on",v===h); });
     document.getElementById("composer").classList.toggle("hidden",h!=="coach");
     return h; }
-  function render(){ var v=view(); if(v==="oggi") renderOggi(); if(v==="storico") renderStorico(); if(v==="coach") renderChat(); }
+  function render(){ var v=view(); if(v==="oggi") renderOggi(); if(v==="storico") renderStorico(); if(v==="coach") renderChat(); if(v==="mente") renderMente(); }
   window.addEventListener("hashchange",function(){ render(); window.scrollTo(0, location.hash==="#coach"?document.body.scrollHeight:0); });
 
   // ---------- EVENTI ----------
@@ -860,13 +978,38 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(act==="checkin"){ openSheet(); }
     else if(act==="import"){ document.getElementById("hfile").click(); }
     else if(act==="sync"){ var st=document.getElementById("hstatus"); if(st) st.textContent="Aggiorno…"; syncHealth(true); }
-    else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); renderOggi(); } }
+    else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); syncCal(true); renderOggi(); } }
     else if(act==="done-allen"){ e.c.allen=true; save(); renderOggi(); }
     else if(act==="full"){ e.full=true; save(); renderOggi(); }
     else if(act==="talk"){ setTimeout(function(){ send("Oggi l'umore è basso. Aiutami a impostare la giornata."); },50); }
     else if(act==="scroll-checks"){ ev.preventDefault(); document.getElementById("checks").scrollIntoView({behavior:"smooth",block:"start"}); }
   });
   document.getElementById("hfile").addEventListener("change",function(ev){ var f=ev.target.files&&ev.target.files[0]; if(f) importHealth(f); ev.target.value=""; });
+  document.getElementById("v-mente").addEventListener("click",function(ev){
+    var q=ev.target.closest("[data-ask]");
+    if(q){ var txt=q.getAttribute("data-ask"); location.hash="#coach"; setTimeout(function(){ send(txt); },60); return; }
+    var td=ev.target.closest("[data-td]");
+    if(td){ var id=td.closest(".todo").getAttribute("data-id"), it=todos.filter(function(x){return String(x.id)===id;})[0]; if(!it) return;
+      var a=td.getAttribute("data-td");
+      if(a==="toggle") it.d=it.d?0:Date.now(); else if(a==="prio") it.p=it.p?0:1; else if(a==="del") todos=todos.filter(function(x){return x!==it;});
+      saveTodos(); renderMente(); if(navigator.vibrate) try{ navigator.vibrate(10); }catch(x){} return; }
+    var b=ev.target.closest("[data-act]"); if(!b) return;
+    var act=b.getAttribute("data-act"), st=document.getElementById("icsstatus");
+    if(act==="synccal") syncCal(true);
+    else if(act==="saveics"||act==="clearics"){
+      var urls = act==="clearics" ? [] : (document.getElementById("icsin").value||"").split(/\s+/).filter(Boolean);
+      if(act==="saveics" && !urls.length){ if(st) st.textContent="Incolla almeno un link."; return; }
+      if(st) st.textContent="Controllo il calendario…";
+      fetch("/api/calendar",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+syncToken()},body:JSON.stringify({urls:urls})})
+        .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
+        .then(function(x){ if(!x.ok){ if(st) st.textContent=x.d.error||"Errore"; return; } cal=null; store(LSCAL,null); syncCal(true); })
+        .catch(function(){ if(st) st.textContent="Offline: riprova."; });
+    }
+  });
+  document.getElementById("todoform").addEventListener("submit",function(ev){
+    ev.preventDefault(); var i=document.getElementById("todoin"), v=(i.value||"").trim(); if(!v) return;
+    todos.push({id:Date.now(),t:v.slice(0,200),p:0,c:Date.now(),d:0}); saveTodos(); i.value=""; renderMente();
+  });
   document.getElementById("redo").addEventListener("click",function(){ openSheet(); });
 
   // ---------- CHECK-IN ----------
@@ -917,12 +1060,12 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   var ask=document.getElementById("ask");
   ask.addEventListener("input",function(){ ask.style.height="auto"; ask.style.height=Math.min(140,ask.scrollHeight)+"px"; });
   document.getElementById("form").addEventListener("submit",function(ev){ ev.preventDefault(); var v=ask.value; ask.value=""; ask.style.height=""; send(v); });
-  document.addEventListener("visibilitychange",function(){ if(!document.hidden){ var t=today(); if(key(current)<key(t) && !window._navigated){ current=t; } render(); maybeAsk(); syncHealth(false); } });
+  document.addEventListener("visibilitychange",function(){ if(!document.hidden){ var t=today(); if(key(current)<key(t) && !window._navigated){ current=t; } render(); maybeAsk(); syncHealth(false); syncCal(false); } });
   document.getElementById("prev").addEventListener("click",function(){ window._navigated=true; });
 
   render();
   maybeAsk();
-  syncHealth(false);
+  syncHealth(false); syncCal(false);
   if("serviceWorker" in navigator){ window.addEventListener("load",function(){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }); }
 })();
 </script>
