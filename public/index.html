@@ -534,8 +534,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var days=Object.keys(agg);
     if(!days.length){ if(st) st.textContent="Nel file non ho trovato HRV, FC a riposo, sonno o passi."; return; }
     function avg(l){ return l.length?l.reduce(function(s,x){return s+x;},0)/l.length:null; }
+    var map={};
     days.forEach(function(k){
-      var a=agg[k], e=entry(k), h={};
+      var a=agg[k], h={};
       if(a.hrv.length) h.hrv=Math.round(avg(a.hrv)*10)/10;
       if(a.rhr.length) h.rhr=Math.round(avg(a.rhr));
       if(a.has.steps) h.steps=Math.round(a.steps);
@@ -546,13 +547,38 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(a.has.rem) h.rem=Math.round(a.rem/60);
       if(a.has.awake) h.awake=Math.round(a.awake/60);
       if(a.wk.length) h.wk=a.wk;
+      map[k]=h;
+    });
+    applyDays(map);
+    hmeta=Object.assign({},hmeta||{},{at:Date.now(), from:key(from), to:key(to), days:days.length, rows:n, via:"file"}); store(LSH,hmeta);
+    if(navigator.vibrate) try{ navigator.vibrate(15); }catch(x){}
+    render();
+  }
+  function applyDays(map){
+    Object.keys(map).forEach(function(k){
+      var e=entry(k), h=map[k];
       e.h=Object.assign({},e.h||{},h);
       if(h.steps!=null && (e.passi==null || e.hp)){ e.passi=h.steps; e.hp=true; }
     });
     save();
-    hmeta={at:Date.now(), from:key(from), to:key(to), days:days.length, rows:n}; store(LSH,hmeta);
-    if(navigator.vibrate) try{ navigator.vibrate(15); }catch(x){}
-    render();
+  }
+  // Sincronizzazione automatica: Health Auto Export → /api/health → Upstash Redis → app
+  var LST="andrea-coach-sync-token", syncing=false;
+  function syncToken(){ try{ return localStorage.getItem(LST)||""; }catch(e){ return ""; } }
+  async function syncHealth(force){
+    var tk=syncToken(); if(!tk||syncing) return;
+    if(!force && hmeta && hmeta.synced && Date.now()-hmeta.synced<10*60*1000) return;
+    syncing=true; var st=document.getElementById("hstatus");
+    try{
+      var r=await fetch("/api/health?days=35",{headers:{authorization:"Bearer "+tk},cache:"no-store"});
+      var d=await r.json().catch(function(){return {};});
+      if(!r.ok){ if(st) st.textContent=d.error||"Sincronizzazione non riuscita."; if(r.status===401){ try{ localStorage.removeItem(LST); }catch(x){} } syncing=false; return; }
+      var ks=Object.keys(d.days||{}).sort();
+      if(ks.length) applyDays(d.days);
+      hmeta=Object.assign({},hmeta||{},{synced:Date.now(), updated:d.updated||null, via:"sync"});
+      if(ks.length){ hmeta.to=ks[ks.length-1]; hmeta.from=hmeta.from&&hmeta.from<ks[0]?hmeta.from:ks[0]; hmeta.at=d.updated||Date.now(); }
+      store(LSH,hmeta); syncing=false; render();
+    }catch(e){ syncing=false; if(st) st.textContent="Offline: uso gli ultimi dati salvati."; }
   }
   function hOf(d){ var e=entries[key(d)]; return e&&e.h?e.h:null; }
   function baseline(d,f){
@@ -634,8 +660,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(nc) nel.innerHTML='<div class="label">'+nc.l+'</div><h2>'+esc(nc.t)+'</h2><div>'+esc(nc.d)+'</div>'+(nc.b?'<div class="row">'+nc.b+'</div>':'');
 
     // card readiness
-    var rc=document.getElementById("ready"), imp='<button class="btn ghost" data-act="import">Importa dati Salute</button>';
-    var upd = hmeta ? '<span class="small muted">Dati fino al '+fromKey(hmeta.to).getDate()+' '+MESI[fromKey(hmeta.to).getMonth()].slice(0,3)+' · importati '+new Date(hmeta.at).toLocaleString("it-IT",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+'</span>' : '';
+    var rc=document.getElementById("ready"), tk=syncToken();
+    var imp = (tk ? '<button class="btn gold" data-act="sync">Aggiorna</button>' : '')+'<button class="btn ghost" data-act="import">Importa file</button>';
+    var upd = (hmeta&&hmeta.to) ? '<span class="small muted">Dati fino al '+fromKey(hmeta.to).getDate()+' '+MESI[fromKey(hmeta.to).getMonth()].slice(0,3)+' · '+(hmeta.via==="sync"?"arrivati ":"importati ")+new Date(hmeta.at).toLocaleString("it-IT",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+'</span>' : '';
+    var link = tk ? '' : '<details><summary class="small">Sincronizzazione automatica</summary><div class="field" style="margin-top:8px"><label for="tokin">Codice di sincronizzazione</label><input id="tokin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla il codice"></div><button class="btn gold" data-act="savetok" style="margin-top:8px">Collega</button></details>';
+    imp += link;
     if(!rdy || lv==="none"){
       rc.className="card ready";
       rc.innerHTML='<div class="label">Readiness</div><h2>'+(rdy?"Servono qualche giorno di dati":"Collega Apple Salute")+'</h2><div class="small muted">'+(rdy?"Per confrontarti con la tua media servono almeno 3 dei 7 giorni precedenti. Importa un periodo più lungo.":"Al mattino importa il CSV di Health Auto Export: HRV, FC a riposo e sonno decidono quanto spingere oggi.")+'</div><div class="row">'+imp+upd+'</div><div class="small" id="hstatus"></div>';
@@ -830,6 +859,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var act=a.getAttribute("data-act"), e=entry(key(current));
     if(act==="checkin"){ openSheet(); }
     else if(act==="import"){ document.getElementById("hfile").click(); }
+    else if(act==="sync"){ var st=document.getElementById("hstatus"); if(st) st.textContent="Aggiorno…"; syncHealth(true); }
+    else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); renderOggi(); } }
     else if(act==="done-allen"){ e.c.allen=true; save(); renderOggi(); }
     else if(act==="full"){ e.full=true; save(); renderOggi(); }
     else if(act==="talk"){ setTimeout(function(){ send("Oggi l'umore è basso. Aiutami a impostare la giornata."); },50); }
@@ -886,11 +917,12 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   var ask=document.getElementById("ask");
   ask.addEventListener("input",function(){ ask.style.height="auto"; ask.style.height=Math.min(140,ask.scrollHeight)+"px"; });
   document.getElementById("form").addEventListener("submit",function(ev){ ev.preventDefault(); var v=ask.value; ask.value=""; ask.style.height=""; send(v); });
-  document.addEventListener("visibilitychange",function(){ if(!document.hidden){ var t=today(); if(key(current)<key(t) && !window._navigated){ current=t; } render(); maybeAsk(); } });
+  document.addEventListener("visibilitychange",function(){ if(!document.hidden){ var t=today(); if(key(current)<key(t) && !window._navigated){ current=t; } render(); maybeAsk(); syncHealth(false); } });
   document.getElementById("prev").addEventListener("click",function(){ window._navigated=true; });
 
   render();
   maybeAsk();
+  syncHealth(false);
   if("serviceWorker" in navigator){ window.addEventListener("load",function(){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }); }
 })();
 </script>

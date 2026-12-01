@@ -18,3 +18,8 @@ Web app personale (PWA per iPhone) con check-in giornaliero, piano di allenament
 - Nella card «Promemoria» tocca «Aggiungi al Calendario» per le notifiche ricorrenti (anche su Apple Watch).
 
 I dati restano nel browser dell'iPhone (localStorage).
+
+## Sincronizzazione automatica con Apple Salute
+1. Vercel → progetto → Storage → Create → Upstash Redis (piano gratuito) → collega al progetto e fai Redeploy.
+2. Health Auto Export → Automazioni → REST API: URL `https://<app>/api/health`, header `Authorization: Bearer <codice>`, formato JSON v2, aggregazione per giorno.
+3. Nell'app: card Readiness → «Sincronizzazione automatica» → incolla lo stesso codice.
