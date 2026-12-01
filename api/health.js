@@ -20,11 +20,22 @@ function authorized(req) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+// Cerca le variabili di Upstash anche se Vercel le ha create con un prefisso (es. STORAGE_KV_REST_API_URL)
 function redisConf() {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url: url.replace(/\/$/, ''), token } : null;
+  const env = process.env;
+  const pairs = [['KV_REST_API_URL', 'KV_REST_API_TOKEN'], ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN']];
+  for (const [u, t] of pairs) {
+    for (const k of Object.keys(env)) {
+      if (!k.endsWith(u)) continue;
+      const prefix = k.slice(0, k.length - u.length);
+      const url = env[k], token = env[prefix + t];
+      if (url && token && /^https?:\/\//.test(url)) return { url: url.replace(/\/$/, ''), token };
+    }
+  }
+  return null;
 }
+// Solo i NOMI delle variabili legate all'archivio, mai i valori
+const storageEnvNames = () => Object.keys(process.env).filter(k => /KV|REDIS|UPSTASH/i.test(k)).sort();
 async function redis(conf, cmds) {
   const r = await fetch(conf.url + '/pipeline', {
     method: 'POST',
@@ -114,9 +125,23 @@ function aggregate(payload) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  // Controllo pubblico senza dati: https://<app>/api/health?check=1
+  if (req.method === 'GET' && req.query && req.query.check) {
+    const conf = redisConf(); let ping = null;
+    if (conf) { try { const [p] = await redis(conf, [['PING']]); ping = p.result; } catch (e) { ping = 'errore: ' + e.message; } }
+    const names = storageEnvNames();
+    return res.status(200).json({
+      archivio: conf ? 'collegato' : 'non collegato',
+      ping,
+      variabili_trovate: names,
+      consiglio: conf ? (ping === 'PONG' ? 'Tutto ok' : 'Variabili presenti ma Upstash non risponde') :
+        names.length ? 'Ci sono variabili Redis ma non quelle REST di Upstash (KV_REST_API_URL e KV_REST_API_TOKEN): crea un database Upstash Redis, non Redis Cloud' :
+        'Nessuna variabile: collega Upstash Redis al progetto e poi fai Redeploy'
+    });
+  }
   if (!authorized(req)) return res.status(401).json({ error: 'Token mancante o errato' });
   const conf = redisConf();
-  if (!conf) return res.status(500).json({ error: 'Archivio non collegato: su Vercel aggiungi Upstash Redis al progetto' });
+  if (!conf) return res.status(500).json({ error: 'Archivio non collegato: collega Upstash Redis al progetto e fai Redeploy. Controllo: /api/health?check=1' });
 
   try {
     if (req.method === 'GET') {
