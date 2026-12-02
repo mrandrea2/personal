@@ -618,7 +618,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     save();
   }
   // Sincronizzazione automatica: Health Auto Export → /api/health → Upstash Redis → app
-  var LST="andrea-coach-sync-token", syncing=false;
+  var LST="andrea-coach-sync-token", syncing=false, syncMsg="";
+  function setSyncMsg(m){ syncMsg=m; var st=document.getElementById("hstatus"); if(st) st.textContent=m; }
   function syncToken(){ try{ return localStorage.getItem(LST)||""; }catch(e){ return ""; } }
   async function syncHealth(force){
     var tk=syncToken(); if(!tk||syncing) return;
@@ -627,13 +628,17 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     try{
       var r=await fetch("/api/health?days=35",{headers:{authorization:"Bearer "+tk},cache:"no-store"});
       var d=await r.json().catch(function(){return {};});
-      if(!r.ok){ if(st) st.textContent=d.error||"Sincronizzazione non riuscita."; if(r.status===401){ try{ localStorage.removeItem(LST); }catch(x){} } syncing=false; return; }
+      if(!r.ok){
+        var m = r.status===401 ? "Codice di sincronizzazione errato: reinseriscilo." : r.status===404 ? "Sincronizzazione non ancora pubblicata su Vercel." : (d.error||("Errore "+r.status));
+        if(r.status===401){ try{ localStorage.removeItem(LST); }catch(x){} }
+        syncing=false; setSyncMsg(m); render(); return; }
       var ks=Object.keys(d.days||{}).sort();
+      syncMsg = ks.length ? "Sincronizzato: "+ks.length+" giorni, fino al "+fromKey(ks[ks.length-1]).getDate()+" "+MESI[fromKey(ks[ks.length-1]).getMonth()].slice(0,3)+"." : "Collegamento ok, ma da Health Auto Export non è ancora arrivato nessun dato: controlla l'automazione e premi «Run now» / test.";
       if(ks.length) applyDays(d.days);
       hmeta=Object.assign({},hmeta||{},{synced:Date.now(), updated:d.updated||null, via:"sync"});
       if(ks.length){ hmeta.to=ks[ks.length-1]; hmeta.from=hmeta.from&&hmeta.from<ks[0]?hmeta.from:ks[0]; hmeta.at=d.updated||Date.now(); }
       store(LSH,hmeta); syncing=false; render();
-    }catch(e){ syncing=false; if(st) st.textContent="Offline: uso gli ultimi dati salvati."; }
+    }catch(e){ syncing=false; setSyncMsg("Offline: uso gli ultimi dati salvati."); }
   }
   function hOf(d){ var e=entries[key(d)]; return e&&e.h?e.h:null; }
   function baseline(d,f){
@@ -722,7 +727,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     imp += link;
     if(!rdy || lv==="none"){
       rc.className="card ready";
-      rc.innerHTML='<div class="label">Readiness</div><h2>'+(rdy?"Servono qualche giorno di dati":"Collega Apple Salute")+'</h2><div class="small muted">'+(rdy?"Per confrontarti con la tua media servono almeno 3 dei 7 giorni precedenti. Importa un periodo più lungo.":"Al mattino importa il CSV di Health Auto Export: HRV, FC a riposo e sonno decidono quanto spingere oggi.")+'</div><div class="row">'+imp+upd+'</div><div class="small" id="hstatus"></div>';
+      rc.innerHTML='<div class="label">Readiness</div><h2>'+(rdy?"Servono qualche giorno di dati":"Collega Apple Salute")+'</h2><div class="small muted">'+(rdy?"Per confrontarti con la tua media servono almeno 3 dei 7 giorni precedenti. Importa un periodo più lungo.":"Al mattino importa il CSV di Health Auto Export: HRV, FC a riposo e sonno decidono quanto spingere oggi.")+'</div><div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
     } else {
       var H=rdy.h, s1='<div class="stat"><b>'+(H.hrv!=null?Math.round(H.hrv):"—")+'</b><span class="small muted">HRV ms'+(rdy.hr!=null?' · <span class="'+(rdy.hr>=1?"up":"down")+'">'+pctTxt(rdy.hr)+'</span>':'')+'</span></div>';
       var s2='<div class="stat"><b>'+(H.rhr!=null?H.rhr:"—")+'</b><span class="small muted">FC riposo'+(rdy.rd!=null?' · <span class="'+(rdy.rd<=0?"up":"down")+'">'+(rdy.rd>0?"+":"")+Math.round(rdy.rd)+'</span>':(isT?' · in giornata':''))+'</span></div>';
@@ -733,7 +738,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       rc.innerHTML='<div class="label">Readiness · Apple Salute</div><div class="lvl"><span class="dot"></span><h2>'+RLAB[lv][0]+'</h2></div><div style="font-weight:600">'+RLAB[lv][1]+'</div>'+
         '<div class="stats">'+s1+s2+s3+'</div><div class="small muted">'+esc(note)+(rdy.bh?' Media 7 giorni: HRV '+Math.round(rdy.bh)+(rdy.br?', FC '+Math.round(rdy.br):'')+'.':'')+'</div>'+
         (H.wk&&H.wk.length?'<div class="small">Allenamenti registrati: '+esc(H.wk.join(", "))+'</div>':'')+
-        '<div class="row">'+imp+upd+'</div><div class="small" id="hstatus"></div>';
+        '<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
     }
 
     var ad=document.getElementById("adapt"), msg="";
