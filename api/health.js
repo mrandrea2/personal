@@ -53,60 +53,140 @@ function nextDay(d) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUT
 const num = v => (typeof v === 'number' ? v : parseFloat(v));
 const WKIT = { 'Running': 'Corsa', 'Outdoor Run': 'Corsa', 'Indoor Run': 'Corsa', 'Walking': 'Camminata', 'Outdoor Walk': 'Camminata', 'Traditional Strength Training': 'Forza', 'Functional Strength Training': 'Forza funzionale', 'Cycling': 'Bici', 'Outdoor Cycle': 'Bici', 'Volleyball': 'Pallavolo', 'Tennis': 'Tennis', 'Yoga': 'Yoga', 'High Intensity Interval Training': 'HIIT', 'Core Training': 'Core', 'Jump Rope': 'Funicella', 'Flexibility': 'Mobilità', 'Cooldown': 'Defaticamento' };
 
-function aggregate(payload) {
-  const data = (payload && payload.data) || payload || {};
-  const metrics = Array.isArray(data.metrics) ? data.metrics : [];
-  const workouts = Array.isArray(data.workouts) ? data.workouts : [];
+// ---- Parser tollerante: accetta il JSON di Health Auto Export (v1/v2, Daily o Raw) e il CSV ----
+const METRIC = name => {
+  const n = String(name || '').toLowerCase().replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/variabilit|variability|hrv/.test(n)) return 'hrv';
+  if (/resting heart|riposo/.test(n)) return 'rhr';
+  if (n.startsWith('workout') || n.startsWith('allenament')) return null;
+  if (/^(step count|steps|passi)$/.test(n)) return 'steps';
+  if (/^(active energy|active energy burned|energia attiva)$/.test(n)) return 'kcal';
+  if (/exercise time|esercizio/.test(n)) return 'ex';
+  if (/^sleep session total sleep$/.test(n)) return 'sleep_s_total';
+  if (/^sleep session deep$/.test(n)) return 'sleep_s_deep';
+  if (/^sleep session rem$/.test(n)) return 'sleep_s_rem';
+  if (/^sleep session awake$/.test(n)) return 'sleep_s_awake';
+  if (/sleep analysis|analisi del sonno|^sleep$/.test(n)) return 'sleep';
+  return null;
+};
+const pick = (o, ...ks) => { for (const k of ks) if (o[k] != null && o[k] !== '') return o[k]; return undefined; };
+const toHours = (v, u) => { u = String(u || '').toLowerCase(); if (u === 's' || u === 'sec') return v / 3600; if (u === 'min') return v / 60; return v; };
+
+function newAcc() {
   const days = {};
   const D = k => (days[k] ||= { hrv: [], rhr: [], sums: {}, sleep: {}, wk: [] });
   const add = (o, f, v) => { o[f] = (o[f] || 0) + v; };
+  return { days, D, add };
+}
 
-  for (const m of metrics) {
-    const name = String(m.name || '').toLowerCase();
-    const units = String(m.units || '').toLowerCase();
-    for (const p of m.data || []) {
-      if (name === 'sleep_analysis') {
-        const hrs = v => (units === 'min' ? v / 60 : v);
-        if (p.value && p.qty != null) { // campioni non aggregati: una fase per riga
-          const end = p.endDate || p.date, k = dayOf(end); if (!k) continue;
-          const st = String(p.value).toLowerCase(), q = hrs(num(p.qty)); if (isNaN(q)) continue;
-          const s = D(k).sleep;
-          if (st.includes('awake')) add(s, 'awake', q);
-          else { add(s, 'total', q); if (st.includes('deep')) add(s, 'deep', q); if (st.includes('rem')) add(s, 'rem', q); }
-        } else { // riepilogo per notte
-          let k = dayOf(p.sleepEnd) || dayOf(p.date); if (!k) continue;
-          if (!p.sleepEnd && hourOf(p.date) >= 12) k = nextDay(k);
-          const s = D(k).sleep, tot = num(p.totalSleep ?? p.asleep);
-          if (!isNaN(tot)) add(s, 'total', hrs(tot));
-          if (!isNaN(num(p.deep))) add(s, 'deep', hrs(num(p.deep)));
-          if (!isNaN(num(p.rem))) add(s, 'rem', hrs(num(p.rem)));
-          if (!isNaN(num(p.awake))) add(s, 'awake', hrs(num(p.awake)));
-        }
-        continue;
-      }
-      const k = dayOf(p.date); if (!k) continue;
-      const v = num(p.qty ?? p.Avg ?? p.avg); if (isNaN(v)) continue;
-      if (name === 'heart_rate_variability') D(k).hrv.push(v);
-      else if (name === 'resting_heart_rate') D(k).rhr.push(v);
-      else if (name === 'step_count') add(D(k).sums, 'steps', v);
-      else if (name === 'active_energy') add(D(k).sums, 'kcal', units === 'kj' ? v / 4.184 : v);
-      else if (name === 'apple_exercise_time') add(D(k).sums, 'ex', units === 'hr' ? v * 60 : v);
+function addSleepPoint(acc, p, units) {
+  const end = pick(p, 'sleepEnd', 'endDate', 'end', 'inBedEnd');
+  let k = dayOf(end) || dayOf(pick(p, 'date', 'startDate', 'start'));
+  if (!k) return;
+  if (!end && hourOf(pick(p, 'date', 'startDate')) >= 12) k = nextDay(k);
+  const s = acc.D(k).sleep;
+  const stage = String(pick(p, 'value', 'stage') || '').toLowerCase();
+  if (stage && pick(p, 'qty') != null) { // campione grezzo di una fase
+    const q = toHours(num(p.qty), units); if (isNaN(q)) return;
+    if (stage.includes('awake') || stage.includes('sveglio')) acc.add(s, 'awake', q);
+    else if (stage.includes('inbed') || stage.includes('in bed') || stage.includes('a letto')) acc.add(s, 'inbed', q);
+    else { acc.add(s, 'total', q); if (stage.includes('deep')) acc.add(s, 'deep', q); if (stage.includes('rem')) acc.add(s, 'rem', q); }
+    return;
+  }
+  if (stage && pick(p, 'startDate', 'start') && end) { // campione grezzo con inizio/fine e senza qty
+    const a = Date.parse(String(pick(p, 'startDate', 'start')).replace(' ', 'T').replace(/ ([+-]\d{2})(\d{2})$/, '$1:$2'));
+    const b = Date.parse(String(end).replace(' ', 'T').replace(/ ([+-]\d{2})(\d{2})$/, '$1:$2'));
+    if (isNaN(a) || isNaN(b) || b <= a) return;
+    const q = (b - a) / 3600000;
+    if (stage.includes('awake')) acc.add(s, 'awake', q); else if (!stage.includes('inbed')) { acc.add(s, 'total', q); if (stage.includes('deep')) acc.add(s, 'deep', q); if (stage.includes('rem')) acc.add(s, 'rem', q); }
+    return;
+  }
+  const tot = num(pick(p, 'totalSleep', 'asleep', 'sleep'));
+  if (!isNaN(tot)) acc.add(s, 'total', toHours(tot, units));
+  for (const f of ['deep', 'rem', 'awake']) { const v = num(p[f]); if (!isNaN(v)) acc.add(s, f, toHours(v, units)); }
+}
+
+function addMetric(acc, name, units, points, seen) {
+  const f = METRIC(name); seen[name] = (seen[name] || 0) + (points ? points.length : 0);
+  if (!f || !Array.isArray(points)) return;
+  units = String(units || '').toLowerCase();
+  for (const p of points) {
+    if (!p || typeof p !== 'object') continue;
+    if (f === 'sleep') { addSleepPoint(acc, p, units); continue; }
+    const k = dayOf(pick(p, 'date', 'startDate', 'start')); if (!k) continue;
+    const v = num(pick(p, 'qty', 'Avg', 'avg', 'value', 'quantity')); if (isNaN(v)) continue;
+    const d = acc.D(k);
+    if (f === 'hrv') d.hrv.push(v);
+    else if (f === 'rhr') d.rhr.push(v);
+    else if (f === 'steps') acc.add(d.sums, 'steps', v);
+    else if (f === 'kcal') acc.add(d.sums, 'kcal', units === 'kj' ? v / 4.184 : v);
+    else if (f === 'ex') acc.add(d.sums, 'ex', units === 'hr' ? v * 60 : units === 's' ? v / 60 : v);
+  }
+}
+
+function addWorkout(acc, w) {
+  const k = dayOf(pick(w, 'start', 'startDate', 'date')); if (!k) return;
+  let min = null;
+  const P = x => Date.parse(String(x || '').replace(' ', 'T').replace(/ ([+-]\d{2})(\d{2})$/, '$1:$2'));
+  const s = P(pick(w, 'start', 'startDate')), e = P(pick(w, 'end', 'endDate'));
+  if (!isNaN(s) && !isNaN(e) && e > s) min = Math.round((e - s) / 60000);
+  else { const d = w.duration; const v = num(d && typeof d === 'object' ? d.qty : d); if (v > 0) min = Math.round(v > 400 ? v / 60 : v); }
+  const nm = String(pick(w, 'name', 'workoutActivityType', 'type') || 'Allenamento');
+  acc.D(k).wk.push((WKIT[nm] || nm) + (min ? ' ' + min + "'" : ''));
+}
+
+// Cerca metriche e allenamenti ovunque si trovino nel JSON (le versioni dell'app li annidano in modo diverso)
+function walkJSON(obj, acc, seen, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 6) return;
+  if (Array.isArray(obj)) {
+    for (const it of obj) {
+      if (it && typeof it === 'object' && it.name != null && Array.isArray(it.data)) addMetric(acc, it.name, it.units || it.unit, it.data, seen);
+      else if (it && typeof it === 'object' && (it.start || it.startDate) && (it.name || it.workoutActivityType) && !Array.isArray(it.data)) { seen.__workouts = (seen.__workouts || 0) + 1; addWorkout(acc, it); }
+      else walkJSON(it, acc, seen, depth + 1);
     }
+    return;
   }
-  for (const w of workouts) {
-    const k = dayOf(w.start || w.date); if (!k) continue;
-    let min = null;
-    const s = Date.parse(String(w.start || '').replace(' ', 'T').replace(/ ([+-]\d{2})(\d{2})$/, '$1:$2'));
-    const e = Date.parse(String(w.end || '').replace(' ', 'T').replace(/ ([+-]\d{2})(\d{2})$/, '$1:$2'));
-    if (!isNaN(s) && !isNaN(e) && e > s) min = Math.round((e - s) / 60000);
-    else if (num(w.duration) > 0) min = Math.round(num(w.duration) / 60);
-    const n = WKIT[w.name] || w.name || 'Allenamento';
-    D(k).wk.push(n + (min ? ' ' + min + "'" : ''));
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === 'route' || k === 'heartRateData' || k === 'heartRateRecovery' || k === 'stepCount' || k === 'activeEnergy' || k === 'walkingAndRunningDistance') continue; // dettagli interni agli allenamenti
+    walkJSON(v, acc, seen, depth + 1);
   }
+}
 
+// CSV come quello esportato a mano: date,metric,value,unit,source
+function parseCSV(text, acc, seen) {
+  const lines = String(text).split(/\r?\n/);
+  const head = (lines.shift() || '').toLowerCase().split(',').map(x => x.trim().replace(/^"|"$/g, ''));
+  const iD = head.indexOf('date'), iM = head.indexOf('metric'), iV = head.indexOf('value'), iU = head.indexOf('unit');
+  if (iD < 0 || iM < 0 || iV < 0) return false;
+  const wk = {}, dur = {};
+  for (const l of lines) {
+    if (!l || l.includes('Workout Route') || l.includes('Workout - ') || l.includes('Workout Heart Rate') || l.includes('Workout Event')) continue;
+    const c = l.split(','); const name = (c[iM] || '').replace(/^"|"$/g, ''); seen[name] = (seen[name] || 0) + 1;
+    const dt = new Date(c[iD]); if (isNaN(dt)) continue;
+    const k = romeDay(dt), unit = iU >= 0 ? c[iU] : '', raw = (c[iV] || '').replace(/^"|"$/g, ''), v = parseFloat(raw);
+    if (name === 'Workout') { wk[dt.getTime()] = { k, n: raw }; continue; }
+    if (name === 'Workout Duration') { dur[dt.getTime()] = v; continue; }
+    const f = METRIC(name); if (!f || isNaN(v)) continue;
+    if (f.startsWith('sleep_s_')) {
+      const h = romeHour(dt), day = h >= 12 ? nextDay(k) : k, s = acc.D(day).sleep, part = f.slice(8);
+      acc.add(s, part === 'total' ? 'total' : part, toHours(v, unit)); continue;
+    }
+    if (f === 'sleep') continue; // le fasi grezze del CSV sono già riassunte nelle "Sleep Session"
+    const d = acc.D(k);
+    if (f === 'hrv') d.hrv.push(v); else if (f === 'rhr') d.rhr.push(v);
+    else acc.add(d.sums, f, f === 'kcal' && unit === 'kJ' ? v / 4.184 : v);
+  }
+  for (const [t, w] of Object.entries(wk)) acc.D(w.k).wk.push((WKIT[w.n] || w.n) + (dur[t] ? ' ' + Math.round(dur[t] / 60) + "'" : ''));
+  return true;
+}
+const romeFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+const romeDay = d => { const p = Object.fromEntries(romeFmt.formatToParts(d).map(x => [x.type, x.value])); return p.year + '-' + p.month + '-' + p.day; };
+const romeHour = d => +Object.fromEntries(romeFmt.formatToParts(d).map(x => [x.type, x.value])).hour;
+
+function finish(acc) {
   const out = {};
   const avg = l => l.reduce((a, b) => a + b, 0) / l.length;
-  for (const [k, a] of Object.entries(days)) {
+  for (const [k, a] of Object.entries(acc.days)) {
     const h = {};
     if (a.hrv.length) h.hrv = Math.round(avg(a.hrv) * 10) / 10;
     if (a.rhr.length) h.rhr = Math.round(avg(a.rhr));
@@ -123,6 +203,29 @@ function aggregate(payload) {
   return out;
 }
 
+function aggregate(body) {
+  const acc = newAcc(), seen = {};
+  let format = 'sconosciuto';
+  if (typeof body === 'string') {
+    const t = body.trim();
+    if (t.startsWith('{') || t.startsWith('[')) { try { body = JSON.parse(t); } catch { body = null; } }
+    else if (parseCSV(t, acc, seen)) { format = 'CSV'; return { days: finish(acc), seen, format }; }
+  }
+  if (body && typeof body === 'object') { format = 'JSON'; walkJSON(body, acc, seen); }
+  return { days: finish(acc), seen, format };
+}
+
+async function readRaw(req) {
+  if (req.body != null && typeof req.body !== 'string' && !Buffer.isBuffer(req.body)) return req.body; // già JSON
+  if (typeof req.body === 'string') return req.body;
+  if (Buffer.isBuffer(req.body)) return req.body.toString('utf8');
+  return await new Promise(resolve => {
+    let data = ''; req.setEncoding && req.setEncoding('utf8');
+    req.on('data', c => { data += c; }); req.on('end', () => resolve(data)); req.on('error', () => resolve(data));
+    setTimeout(() => resolve(data), 8000);
+  });
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   // Controllo pubblico senza dati: https://<app>/api/health?check=1
@@ -130,9 +233,21 @@ export default async function handler(req, res) {
     const conf = redisConf(); let ping = null;
     if (conf) { try { const [p] = await redis(conf, [['PING']]); ping = p.result; } catch (e) { ping = 'errore: ' + e.message; } }
     const names = storageEnvNames();
+    let ultimo_invio = null, calendario = null;
+    if (conf && ping === 'PONG') {
+      try {
+        const [a, b, c, d] = await redis(conf, [['GET', 'health:lastpost'], ['HLEN', KEY], ['GET', 'cfg:ics'], ['GET', 'cal:last']]);
+        ultimo_invio = a.result ? JSON.parse(a.result) : 'nessun invio ricevuto finora';
+        if (ultimo_invio && ultimo_invio.at) ultimo_invio.quando = new Date(ultimo_invio.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
+        calendario = { collegati: c.result ? JSON.parse(c.result).length : 0, ultimo_esito: d.result ? JSON.parse(d.result) : null };
+        ultimo_invio = { giorni_in_archivio: b.result, ...(typeof ultimo_invio === 'object' ? ultimo_invio : { nota: ultimo_invio }) };
+      } catch {}
+    }
     return res.status(200).json({
       archivio: conf ? 'collegato' : 'non collegato',
       ping,
+      ultimo_invio,
+      calendario,
       variabili_trovate: names,
       consiglio: conf ? (ping === 'PONG' ? 'Tutto ok' : 'Variabili presenti ma Upstash non risponde') :
         names.length ? 'Ci sono variabili Redis ma non quelle REST di Upstash (KV_REST_API_URL e KV_REST_API_TOKEN): crea un database Upstash Redis, non Redis Cloud' :
@@ -149,28 +264,31 @@ export default async function handler(req, res) {
       const keys = []; const t = new Date();
       for (let i = 0; i < n; i++) { const d = new Date(t); d.setDate(t.getDate() - i); keys.push(d.toISOString().slice(0, 10)); }
       keys.push(nextDay(keys[0])); // fuso orario: includi anche "domani" UTC
-      const [vals, meta] = await redis(conf, [['HMGET', KEY, ...keys], ['GET', 'health:updated']]);
+      const [vals, meta, lp] = await redis(conf, [['HMGET', KEY, ...keys], ['GET', 'health:updated'], ['GET', 'health:lastpost']]);
       const days = {};
       (vals.result || []).forEach((v, i) => { if (v) { try { days[keys[i]] = JSON.parse(v); } catch {} } });
-      return res.status(200).json({ days, updated: meta.result ? +meta.result : null });
+      let last = null; try { last = lp.result ? JSON.parse(lp.result) : null; } catch {}
+      return res.status(200).json({ days, updated: meta.result ? +meta.result : null, last });
     }
 
     if (req.method === 'POST') {
-      let body = req.body;
-      if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
-      const incoming = aggregate(body);
-      const keys = Object.keys(incoming);
-      if (!keys.length) return res.status(200).json({ ok: true, days: 0, note: 'Nessuna metrica riconosciuta' });
-      const [old] = await redis(conf, [['HMGET', KEY, ...keys]]);
-      const cmds = [];
-      keys.forEach((k, i) => {
-        let prev = {}; try { prev = JSON.parse(old.result[i] || '{}'); } catch {}
-        // Le automazioni separate (metriche / allenamenti) si sommano senza cancellarsi a vicenda
-        cmds.push(['HSET', KEY, k, JSON.stringify({ ...prev, ...incoming[k] })]);
-      });
-      cmds.push(['SET', 'health:updated', String(Date.now())]);
+      const raw = await readRaw(req);
+      const size = typeof raw === 'string' ? raw.length : JSON.stringify(raw || {}).length;
+      const { days: incoming, seen, format } = aggregate(raw);
+      const keys = Object.keys(incoming).sort();
+      // Registro dell'ultimo invio: solo nomi delle metriche e conteggi, nessun valore
+      const log = { at: Date.now(), formato: format, dimensione_kb: Math.round(size / 1024), metriche_ricevute: seen, giorni_riconosciuti: keys.length, da: keys[0] || null, a: keys[keys.length - 1] || null, content_type: req.headers['content-type'] || null };
+      const cmds = [['SET', 'health:lastpost', JSON.stringify(log)]];
+      if (keys.length) {
+        const [old] = await redis(conf, [['HMGET', KEY, ...keys]]);
+        keys.forEach((k, i) => {
+          let prev = {}; try { prev = JSON.parse(old.result[i] || '{}'); } catch {}
+          cmds.push(['HSET', KEY, k, JSON.stringify({ ...prev, ...incoming[k] })]);
+        });
+        cmds.push(['SET', 'health:updated', String(Date.now())]);
+      }
       await redis(conf, cmds);
-      return res.status(200).json({ ok: true, days: keys.length, from: keys.sort()[0], to: keys.sort().at(-1) });
+      return res.status(200).json({ ok: true, ...log });
     }
 
     res.setHeader('Allow', 'GET, POST');

@@ -135,11 +135,22 @@ export default async function handler(req, res) {
       const urls = (Array.isArray(body && body.urls) ? body.urls : []).map(u => String(u).trim().replace(/^webcal:\/\//i, 'https://')).filter(Boolean).slice(0, 8);
       for (const u of urls) if (!/^https:\/\/.+/i.test(u)) return res.status(400).json({ error: 'Link non valido: deve iniziare con https://' });
       // verifica che i link funzionino prima di salvarli
+      const logCal = o => redis(conf, [['SET', 'cal:last', JSON.stringify({ at: new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome' }), ...o })]]).catch(() => {});
       for (const u of urls) {
-        const r = await fetch(u); const t = r.ok ? await r.text() : '';
-        if (!t.includes('BEGIN:VCALENDAR')) return res.status(400).json({ error: 'Questo link non restituisce un calendario: usa «Indirizzo segreto in formato iCal»' });
+        let st = 0, t = '';
+        try { const r = await fetch(u, { redirect: 'follow' }); st = r.status; t = r.ok ? await r.text() : ''; } catch (e) { st = 'rete: ' + e.message; }
+        if (!t.includes('BEGIN:VCALENDAR')) {
+          const host = (u.match(/^https:\/\/([^/]+)/) || [])[1] || '?';
+          await logCal({ esito: 'link rifiutato', host, http: st, inizio_link: u.slice(0, 45) + '…' });
+          const why = st === 404 ? 'Google risponde «non trovato»: il link è incompleto o è stato reimpostato. Ricopialo intero.' :
+            st === 401 || st === 403 ? 'Google nega l\'accesso: probabilmente è un account della scuola dove l\'amministratore blocca i link iCal. Usa un calendario Gmail personale.' :
+            !/calendar\.google\.com/.test(u) ? 'Il link non è di Google Calendar: copia «Indirizzo segreto in formato iCal».' :
+            'Questo link non restituisce un calendario (risposta ' + st + '): copia «Indirizzo segreto in formato iCal».';
+          return res.status(400).json({ error: why });
+        }
       }
       await redis(conf, [urls.length ? ['SET', CFG, JSON.stringify(urls)] : ['DEL', CFG]]);
+      await logCal({ esito: urls.length ? 'collegato' : 'scollegato', calendari: urls.length });
       return res.status(200).json({ ok: true, calendars: urls.length });
     }
     if (req.method === 'GET') {
