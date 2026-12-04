@@ -126,6 +126,24 @@ export function agenda(texts, from, to) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  // Controllo pubblico senza dati personali: /api/calendar?check=1 (solo conteggi, nessun titolo)
+  if (req.method === 'GET' && req.query && req.query.check) {
+    const conf = redisConf(); if (!conf) return res.status(200).json({ archivio: 'non collegato' });
+    try {
+      const [cfg] = await redis(conf, [['GET', CFG]]);
+      const urls = cfg.result ? JSON.parse(cfg.result) : [];
+      const now = romeWall(Date.now()), from = now - (now % DAY), to = from + 7 * DAY;
+      const out = await Promise.all(urls.map(async (u, i) => {
+        try {
+          const r = await fetch(u); const t = r.ok ? await r.text() : '';
+          if (!t.includes('BEGIN:VCALENDAR')) return { calendario: i + 1, http: r.status, esito: 'non è un calendario' };
+          const p = parseICS(t); const ev = agenda([p], from, to);
+          return { calendario: i + 1, http: r.status, eventi_totali_nel_file: p.events.length, impegni_prossimi_7_giorni: ev.length, oggi: ev.filter(e => e.start.slice(0, 10) === new Date(from).toISOString().slice(0, 10)).length };
+        } catch (e) { return { calendario: i + 1, esito: 'errore: ' + e.message }; }
+      }));
+      return res.status(200).json({ calendari_salvati: urls.length, dettaglio: out });
+    } catch (e) { return res.status(200).json({ errore: e.message }); }
+  }
   if (!authorized(req)) return res.status(401).json({ error: 'Codice di sincronizzazione mancante o errato' });
   const conf = redisConf();
   if (!conf) return res.status(500).json({ error: 'Archivio non collegato (Upstash Redis)' });
