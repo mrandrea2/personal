@@ -55,18 +55,21 @@ const WKIT = { 'Running': 'Corsa', 'Outdoor Run': 'Corsa', 'Indoor Run': 'Corsa'
 
 // ---- Parser tollerante: accetta il JSON di Health Auto Export (v1/v2, Daily o Raw) e il CSV ----
 const METRIC = name => {
-  const n = String(name || '').toLowerCase().replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const n = String(name || '')
+    .replace(/^HK(Quantity|Category|Correlation|Workout)?TypeIdentifier/, '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase().replace(/[_\-.]+/g, ' ').replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim();
   if (/variabilit|variability|hrv/.test(n)) return 'hrv';
-  if (/resting heart|riposo/.test(n)) return 'rhr';
+  if (/resting ?heart|riposo/.test(n)) return 'rhr';
   if (n.startsWith('workout') || n.startsWith('allenament')) return null;
-  if (/^(step count|steps|passi)$/.test(n)) return 'steps';
-  if (/^(active energy|active energy burned|energia attiva)$/.test(n)) return 'kcal';
+  if (/^(step count|steps|step|passi|conteggio passi)$/.test(n)) return 'steps';
+  if (/^(active energy|active energy burned|energia attiva|calorie attive)$/.test(n)) return 'kcal';
   if (/exercise time|esercizio/.test(n)) return 'ex';
   if (/^sleep session total sleep$/.test(n)) return 'sleep_s_total';
   if (/^sleep session deep$/.test(n)) return 'sleep_s_deep';
   if (/^sleep session rem$/.test(n)) return 'sleep_s_rem';
   if (/^sleep session awake$/.test(n)) return 'sleep_s_awake';
-  if (/sleep analysis|analisi del sonno|^sleep$/.test(n)) return 'sleep';
+  if (/sleep analysis|analisi del sonno|^sleep$|sonno/.test(n)) return 'sleep';
   return null;
 };
 const pick = (o, ...ks) => { for (const k of ks) if (o[k] != null && o[k] !== '') return o[k]; return undefined; };
@@ -136,20 +139,35 @@ function addWorkout(acc, w) {
 }
 
 // Cerca metriche e allenamenti ovunque si trovino nel JSON (le versioni dell'app li annidano in modo diverso)
+const TYPE_KEYS = ['type', 'identifier', 'dataType', 'quantityType', 'sampleType', 'metric', 'name'];
+const isPoint = o => o && typeof o === 'object' && !Array.isArray(o) && (pick(o, 'date', 'startDate', 'start', 'timestamp') != null);
 function walkJSON(obj, acc, seen, depth = 0) {
-  if (!obj || typeof obj !== 'object' || depth > 6) return;
+  if (!obj || typeof obj !== 'object' || depth > 8) return;
   if (Array.isArray(obj)) {
     for (const it of obj) {
-      if (it && typeof it === 'object' && it.name != null && Array.isArray(it.data)) addMetric(acc, it.name, it.units || it.unit, it.data, seen);
-      else if (it && typeof it === 'object' && (it.start || it.startDate) && (it.name || it.workoutActivityType) && !Array.isArray(it.data)) { seen.__workouts = (seen.__workouts || 0) + 1; addWorkout(acc, it); }
-      else walkJSON(it, acc, seen, depth + 1);
+      if (!it || typeof it !== 'object') continue;
+      if (it.name != null && Array.isArray(it.data)) { addMetric(acc, it.name, it.units || it.unit, it.data, seen); continue; }
+      if ((it.start || it.startDate) && (it.workoutActivityType || (it.name && (it.end || it.endDate || it.duration != null)) ) && !METRIC(it.name) && !Array.isArray(it.data) && !/sleep/i.test(String(it.name))) { seen.__workouts = (seen.__workouts || 0) + 1; addWorkout(acc, it); continue; }
+      // campione "piatto" stile HealthKit: {type, value, startDate, endDate, unit}
+      if (isPoint(it)) { const tk = TYPE_KEYS.find(k => typeof it[k] === 'string'); if (tk) { addMetric(acc, it[tk], it.unit || it.units, [it], seen); continue; } }
+      walkJSON(it, acc, seen, depth + 1);
     }
     return;
   }
   for (const [k, v] of Object.entries(obj)) {
     if (k === 'route' || k === 'heartRateData' || k === 'heartRateRecovery' || k === 'stepCount' || k === 'activeEnergy' || k === 'walkingAndRunningDistance') continue; // dettagli interni agli allenamenti
+    // metriche come chiavi: {"heart_rate_variability": [{date, qty}]}
+    if (Array.isArray(v) && v.length && isPoint(v[0]) && METRIC(k)) { addMetric(acc, k, obj.units || '', v, seen); continue; }
+    if (v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.data) && v.data.length && isPoint(v.data[0]) && METRIC(k)) { addMetric(acc, k, v.units || v.unit, v.data, seen); continue; }
     walkJSON(v, acc, seen, depth + 1);
   }
+}
+// Struttura del JSON ricevuto: solo nomi dei campi e tipi, mai i valori
+function shape(o, d = 0) {
+  if (d > 5) return '…';
+  if (Array.isArray(o)) return o.length ? [shape(o[0], d + 1), 'x' + o.length] : [];
+  if (o && typeof o === 'object') { const r = {}; for (const k of Object.keys(o).slice(0, 15)) r[k] = (k === 'name' || k === 'type' || k === 'units' || k === 'unit' || k === 'identifier') && typeof o[k] === 'string' ? '«' + o[k].slice(0, 60) + '»' : shape(o[k], d + 1); return r; }
+  return typeof o;
 }
 
 // CSV come quello esportato a mano: date,metric,value,unit,source
@@ -211,8 +229,9 @@ function aggregate(body) {
     if (t.startsWith('{') || t.startsWith('[')) { try { body = JSON.parse(t); } catch { body = null; } }
     else if (parseCSV(t, acc, seen)) { format = 'CSV'; return { days: finish(acc), seen, format }; }
   }
-  if (body && typeof body === 'object') { format = 'JSON'; walkJSON(body, acc, seen); }
-  return { days: finish(acc), seen, format };
+  let struttura = null;
+  if (body && typeof body === 'object') { format = 'JSON'; walkJSON(body, acc, seen); try { struttura = shape(body); } catch {} }
+  return { days: finish(acc), seen, format, struttura };
 }
 
 async function readRaw(req) {
@@ -274,10 +293,10 @@ export default async function handler(req, res) {
     if (req.method === 'POST') {
       const raw = await readRaw(req);
       const size = typeof raw === 'string' ? raw.length : JSON.stringify(raw || {}).length;
-      const { days: incoming, seen, format } = aggregate(raw);
+      const { days: incoming, seen, format, struttura } = aggregate(raw);
       const keys = Object.keys(incoming).sort();
       // Registro dell'ultimo invio: solo nomi delle metriche e conteggi, nessun valore
-      const log = { at: Date.now(), formato: format, dimensione_kb: Math.round(size / 1024), metriche_ricevute: seen, giorni_riconosciuti: keys.length, da: keys[0] || null, a: keys[keys.length - 1] || null, content_type: req.headers['content-type'] || null };
+      const log = { at: Date.now(), formato: format, dimensione_kb: Math.round(size / 1024), metriche_ricevute: seen, giorni_riconosciuti: keys.length, da: keys[0] || null, a: keys[keys.length - 1] || null, content_type: req.headers['content-type'] || null, struttura };
       const cmds = [['SET', 'health:lastpost', JSON.stringify(log)]];
       if (keys.length) {
         const [old] = await redis(conf, [['HMGET', KEY, ...keys]]);
