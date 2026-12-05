@@ -636,7 +636,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       var L=d.last, lt = L&&L.at ? new Date(L.at).toLocaleString("it-IT",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) : "";
       syncMsg = ks.length ? "Sincronizzato: "+ks.length+" giorni, fino al "+fromKey(ks[ks.length-1]).getDate()+" "+MESI[fromKey(ks[ks.length-1]).getMonth()].slice(0,3)+"."+(lt?" Ultimo invio dal telefono: "+lt+".":"")
         : !L ? "Collegamento ok, ma il telefono non ha ancora inviato niente: in Health Auto Export apri l'automazione e avviala a mano."
-        : "Il telefono ha inviato dati ("+lt+", "+L.formato+", "+L.dimensione_kb+" KB) ma non ho riconosciuto metriche utili: mandami lo screenshot di /api/health?check=1.";
+        : "Il telefono ha inviato dati ("+lt+", "+L.formato+", "+L.dimensione_kb+" KB) ma non ho riconosciuto metriche utili. Mandami uno screenshot di questo messaggio. Dettagli: "+JSON.stringify(L.struttura||L.metriche_ricevute||{}).slice(0,600);
       if(ks.length) applyDays(d.days);
       hmeta=Object.assign({},hmeta||{},{synced:Date.now(), updated:d.updated||null, via:"sync"});
       if(ks.length){ hmeta.to=ks[ks.length-1]; hmeta.from=hmeta.from&&hmeta.from<ks[0]?hmeta.from:ks[0]; hmeta.at=d.updated||Date.now(); }

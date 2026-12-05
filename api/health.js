@@ -47,7 +47,15 @@ async function redis(conf, cmds) {
 }
 
 // "2026-12-01 06:00:00 +0100" → "2026-12-01" (giorno locale dell'iPhone)
-const dayOf = s => { const m = String(s || '').match(/^(\d{4}-\d{2}-\d{2})/); return m ? m[1] : null; };
+const dayOf = s => {
+  if (s == null || s === '') return null;
+  if (typeof s === 'number') { const d = new Date(s < 1e12 ? s * 1000 : s); return isNaN(d) ? null : romeDay(d); }
+  const str = String(s), m = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m) return m[1];
+  const d = new Date(str); return isNaN(d) ? null : romeDay(d);
+};
+// snake_case → camelCase sui campi dei campioni (start_date → startDate, total_sleep → totalSleep)
+const camel = o => { if (!o || typeof o !== 'object' || Array.isArray(o)) return o; const r = { ...o }; for (const k of Object.keys(o)) if (k.includes('_')) { const c = k.replace(/_([a-z])/g, (_, x) => x.toUpperCase()); if (r[c] == null) r[c] = o[k]; } return r; };
 const hourOf = s => { const m = String(s || '').match(/^\d{4}-\d{2}-\d{2}[ T](\d{2})/); return m ? +m[1] : 0; };
 function nextDay(d) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); }
 const num = v => (typeof v === 'number' ? v : parseFloat(v));
@@ -113,11 +121,12 @@ function addMetric(acc, name, units, points, seen) {
   const f = METRIC(name); seen[name] = (seen[name] || 0) + (points ? points.length : 0);
   if (!f || !Array.isArray(points)) return;
   units = String(units || '').toLowerCase();
-  for (const p of points) {
+  for (let p of points) {
     if (!p || typeof p !== 'object') continue;
+    p = camel(p);
     if (f === 'sleep') { addSleepPoint(acc, p, units); continue; }
-    const k = dayOf(pick(p, 'date', 'startDate', 'start')); if (!k) continue;
-    const v = num(pick(p, 'qty', 'Avg', 'avg', 'value', 'quantity')); if (isNaN(v)) continue;
+    const k = dayOf(pick(p, 'date', 'startDate', 'start', 'timestamp', 'time', 'day', 'endDate')); if (!k) continue;
+    const v = num(pick(p, 'qty', 'Avg', 'avg', 'average', 'mean', 'value', 'quantity', 'sum', 'total', 'count')); if (isNaN(v)) continue;
     const d = acc.D(k);
     if (f === 'hrv') d.hrv.push(v);
     else if (f === 'rhr') d.rhr.push(v);
@@ -140,7 +149,8 @@ function addWorkout(acc, w) {
 
 // Cerca metriche e allenamenti ovunque si trovino nel JSON (le versioni dell'app li annidano in modo diverso)
 const TYPE_KEYS = ['type', 'identifier', 'dataType', 'quantityType', 'sampleType', 'metric', 'name'];
-const isPoint = o => o && typeof o === 'object' && !Array.isArray(o) && (pick(o, 'date', 'startDate', 'start', 'timestamp') != null);
+const isPoint = o => o && typeof o === 'object' && !Array.isArray(o) && (pick(o, 'date', 'startDate', 'start_date', 'start', 'timestamp', 'time', 'day', 'endDate', 'end_date') != null);
+const TYPE_FIELDS = ['name', 'type', 'identifier', 'metric', 'dataType', 'data_type', 'quantityType', 'quantity_type', 'sampleType', 'sample_type', 'metricName', 'metric_name', 'hkType', 'key'];
 function walkJSON(obj, acc, seen, depth = 0) {
   if (!obj || typeof obj !== 'object' || depth > 8) return;
   if (Array.isArray(obj)) {
@@ -149,10 +159,18 @@ function walkJSON(obj, acc, seen, depth = 0) {
       if (it.name != null && Array.isArray(it.data)) { addMetric(acc, it.name, it.units || it.unit, it.data, seen); continue; }
       if ((it.start || it.startDate) && (it.workoutActivityType || (it.name && (it.end || it.endDate || it.duration != null)) ) && !METRIC(it.name) && !Array.isArray(it.data) && !/sleep/i.test(String(it.name))) { seen.__workouts = (seen.__workouts || 0) + 1; addWorkout(acc, it); continue; }
       // campione "piatto" stile HealthKit: {type, value, startDate, endDate, unit}
-      if (isPoint(it)) { const tk = TYPE_KEYS.find(k => typeof it[k] === 'string'); if (tk) { addMetric(acc, it[tk], it.unit || it.units, [it], seen); continue; } }
+      if (isPoint(it)) { const tk = TYPE_FIELDS.find(k => typeof it[k] === 'string' && METRIC(it[k])); if (tk) { addMetric(acc, it[tk], it.unit || it.units, [it], seen); continue; } }
       walkJSON(it, acc, seen, depth + 1);
     }
     return;
+  }
+  // oggetto metrica generico: {name|type|identifier: "...", <qualunque_campo>: [campioni]}
+  const tf = TYPE_FIELDS.find(f => typeof obj[f] === 'string' && METRIC(obj[f]));
+  if (tf) {
+    let used = false;
+    for (const [k, v] of Object.entries(obj)) if (Array.isArray(v) && v.length && isPoint(v[0])) { addMetric(acc, obj[tf], obj.units || obj.unit || obj.unitName, v, seen); used = true; }
+    if (!used && isPoint(obj)) { addMetric(acc, obj[tf], obj.units || obj.unit, [obj], seen); used = true; }
+    if (used) return;
   }
   for (const [k, v] of Object.entries(obj)) {
     if (k === 'route' || k === 'heartRateData' || k === 'heartRateRecovery' || k === 'stepCount' || k === 'activeEnergy' || k === 'walkingAndRunningDistance') continue; // dettagli interni agli allenamenti
@@ -163,6 +181,13 @@ function walkJSON(obj, acc, seen, depth = 0) {
   }
 }
 // Struttura del JSON ricevuto: solo nomi dei campi e tipi, mai i valori
+function typeNames(o, out = new Set(), d = 0) {
+  if (!o || typeof o !== 'object' || d > 6 || out.size > 40) return out;
+  if (Array.isArray(o)) { for (const x of o.slice(0, 200)) typeNames(x, out, d + 1); return out; }
+  for (const f of TYPE_FIELDS) if (typeof o[f] === 'string' && o[f].length < 80) out.add(o[f]);
+  for (const v of Object.values(o)) if (v && typeof v === 'object') typeNames(v, out, d + 1);
+  return out;
+}
 function shape(o, d = 0) {
   if (d > 5) return '…';
   if (Array.isArray(o)) return o.length ? [shape(o[0], d + 1), 'x' + o.length] : [];
@@ -230,7 +255,7 @@ function aggregate(body) {
     else if (parseCSV(t, acc, seen)) { format = 'CSV'; return { days: finish(acc), seen, format }; }
   }
   let struttura = null;
-  if (body && typeof body === 'object') { format = 'JSON'; walkJSON(body, acc, seen); try { struttura = shape(body); } catch {} }
+  if (body && typeof body === 'object') { format = 'JSON'; walkJSON(body, acc, seen); try { struttura = shape(body); struttura.__nomi = [...typeNames(body)].slice(0, 40); } catch {} }
   return { days: finish(acc), seen, format, struttura };
 }
 
