@@ -204,6 +204,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 
   <section class="card now" id="now"></section>
   <section class="card ready" id="ready"></section>
+  <section class="card hidden" id="advice"></section>
   <section class="card adapt hidden" id="adapt"></section>
   <section class="card train" id="train"></section>
   <section class="card done hidden" id="done"><h2>Giornata completa</h2><div>Hai fatto tutto. Domani si riparte da qui.</div></section>
@@ -308,9 +309,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     <div class="stats" id="stats"></div>
   </section>
   <section class="card">
-    <div class="label">Recupero · HRV</div>
+    <div class="label">Analisi HRV</div>
     <h2 id="hrvhead">—</h2>
     <div id="hrvspark"></div>
+    <div class="stats" id="hrvstats" style="grid-template-columns:repeat(3,1fr)"></div>
+    <div class="small muted" id="hrvtext" style="display:flex;flex-direction:column;gap:6px"></div>
   </section>
   <section class="card">
     <div class="label">Peso</div>
@@ -662,11 +665,96 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(sl!=null&&sl<5) why.push("meno di 5 ore di sonno");
       if(why.length) lvl="yellow";
     }
-    return {lvl:lvl, h:h, bh:bh, br:br, hr:hr, rd:rd, sl:sl, why:why};
+    var A=analysis(d);
+    if(A && A.n>=10){ lvl = A.zone==="push" ? "green" : A.zone; }
+    return {lvl:lvl, h:h, bh:bh, br:br, hr:hr, rd:rd, sl:sl, why:why, A:A, push: !!(A && A.n>=10 && A.zone==="push")};
   }
   var RLAB={green:["Verde","Via libera: allenamento come da piano."],yellow:["Giallo","Allenati, ma leggero: 1 serie in meno, niente cedimento."],red:["Rosso","Oggi recupero: camminata e mobilità."]};
   function hm(h){ var t=Math.round(h*60); return Math.floor(t/60)+"h"+pad(t%60); }
   function pctTxt(r){ var p=Math.round((r-1)*100); return (p>0?"+":"")+p+"%"; }
+
+  // ---------- ANALISI HRV (metodo HRV4Training / Plews: ln HRV, linea di base 7 gg, range normale 60 gg ± 0,5 DS) ----------
+  function meanOf(l){ return l.reduce(function(a,b){return a+b;},0)/l.length; }
+  function sdOf(l){ var m=meanOf(l); return Math.sqrt(meanOf(l.map(function(x){return (x-m)*(x-m);}))); }
+  function seriesOf(d,f,from,to){ var l=[]; for(var i=from;i<=to;i++){ var h=hOf(addDays(d,-i)); if(h&&h[f]!=null) l.push(h[f]); } return l; }
+  function loadMin(h){ if(!h) return null; if(h.ex!=null) return h.ex; if(h.wk&&h.wk.length){ var m=0; h.wk.forEach(function(w){ var x=String(w).match(/(\d+)'/); if(x) m+=+x[1]; }); return m; } return null; }
+  function analysis(d){
+    var h=hOf(d); if(!h||h.hrv==null) return null;
+    var lnT=Math.log(h.hrv), l7=seriesOf(d,"hrv",0,6), ref=seriesOf(d,"hrv",1,60);
+    if(l7.length<3) return null;
+    var ln7=l7.map(Math.log), base=meanOf(ln7), A={h:h, today:h.hrv, base7:Math.exp(base), n:ref.length};
+    if(ref.length>=10){
+      var lr=ref.map(Math.log), m=meanOf(lr), sd=sdOf(lr)||0.05;
+      A.m=m; A.sd=sd; A.lo=Math.exp(m-0.5*sd); A.hi=Math.exp(m+0.5*sd); A.z=(lnT-m)/sd;
+      A.baseState = base<m-0.5*sd ? "sotto" : base>m+0.5*sd ? "sopra" : "normale";
+    }
+    A.cv = l7.length>=4 ? sdOf(l7)/meanOf(l7)*100 : null;
+    var l28=seriesOf(d,"hrv",0,27); A.trend = l28.length>=14 ? (Math.exp(base)/meanOf(l28)-1)*100 : null;
+    var r28=seriesOf(d,"rhr",1,28); A.rhrBase = r28.length>=5 ? meanOf(r28) : null;
+    A.rhrDelta = (h.rhr!=null && A.rhrBase!=null) ? h.rhr-A.rhrBase : null;
+    var s7=seriesOf(d,"sleep",0,6); A.sleep=h.sleep; A.sleep7 = s7.length ? meanOf(s7) : null;
+    A.debt = s7.length ? s7.reduce(function(a,x){ return a+Math.max(0,7-x); },0) : null;
+    var acute=0, chronic=0, na=0, nc=0; for(var i=0;i<28;i++){ var lm=loadMin(hOf(addDays(d,-i))); if(lm==null) continue; if(i<7){acute+=lm;na++;} chronic+=lm; nc++; }
+    A.acute=acute; A.acwr = (na>=4 && nc>=14 && chronic>0) ? acute/(chronic/4) : null;
+    var below=0; for(var j=0;j<7;j++){ var hj=hOf(addDays(d,-j)); if(hj&&hj.hrv!=null&&A.lo&&hj.hrv<A.lo) below++; } A.belowDays=below;
+    // punteggio di recupero 0–100: HRV 35, linea di base 15, FC riposo 20, sonno 20, carico 10
+    var parts=[], clamp=function(x){ return Math.max(0,Math.min(100,x)); };
+    if(A.z!=null) parts.push([35, clamp((A.z+1.5)/2*100)]); else parts.push([35, clamp((h.hrv/A.base7-0.75)/0.35*100)]);
+    if(A.baseState) parts.push([15, A.baseState==="sotto"?35:100]);
+    if(A.rhrDelta!=null) parts.push([20, clamp(100-A.rhrDelta/7*100)]);
+    if(A.sleep!=null) parts.push([20, clamp(20+(A.sleep-4)/3*80-(h.awake>90?10:0))]);
+    if(A.acwr!=null) parts.push([10, A.acwr>1.5?30:A.acwr>1.3?65:100]);
+    var wsum=parts.reduce(function(a,p){return a+p[0];},0);
+    A.score=Math.round(parts.reduce(function(a,p){return a+p[0]*p[1];},0)/wsum);
+    A.zone = A.score>=75?"push":A.score>=55?"green":A.score>=40?"yellow":"red";
+    // dopo una notte corta o molto spezzata non si spinge, anche se l'HRV è buono
+    if(A.zone==="push" && ((A.sleep!=null && A.sleep<6) || h.awake>90 || A.rhrDelta==null && A.sleep==null)) A.zone="green";
+    return A;
+  }
+  var ZLAB={push:"Pronto: puoi spingere",green:"Allenamento normale",yellow:"Riduci l'intensità",red:"Giornata di recupero"};
+  function interpret(A){
+    var t=[];
+    if(A.baseState==="sotto") t.push("La tua linea di base HRV (media 7 giorni, "+Math.round(A.base7)+" ms) è sotto il tuo range normale ("+Math.round(A.lo)+"–"+Math.round(A.hi)+" ms): fatica o stress si stanno accumulando da qualche giorno.");
+    else if(A.baseState==="sopra") t.push("La linea di base HRV ("+Math.round(A.base7)+" ms) è sopra il tuo range normale: stai assorbendo bene il carico.");
+    else if(A.baseState) t.push("Linea di base HRV stabile ("+Math.round(A.base7)+" ms), dentro il tuo range normale ("+Math.round(A.lo)+"–"+Math.round(A.hi)+" ms).");
+    if(A.z!=null){ if(A.z<-1) t.push("Il valore di oggi ("+Math.round(A.today)+" ms) è nettamente sotto la tua norma: notte difficile o sistema nervoso sotto carico."); else if(A.z>1) t.push("Il valore di oggi ("+Math.round(A.today)+" ms) è sopra la tua norma: buon recupero."); }
+    if(A.cv!=null){ if(A.cv>25) t.push("HRV molto variabile in settimana (CV "+Math.round(A.cv)+"%): segnale di instabilità, spesso sonno irregolare o carico concentrato in pochi giorni."); else if(A.cv<12) t.push("HRV regolare in settimana (CV "+Math.round(A.cv)+"%)."); }
+    if(A.trend!=null && Math.abs(A.trend)>=5) t.push("Trend: ultimi 7 giorni "+(A.trend>0?"+":"")+Math.round(A.trend)+"% rispetto alle ultime 4 settimane.");
+    if(A.rhrDelta!=null && A.rhrDelta>=3) t.push("FC a riposo +"+Math.round(A.rhrDelta)+" sulla tua media: insieme all'HRV è il segnale più affidabile di fatica.");
+    if(A.debt!=null && A.debt>=5) t.push("Debito di sonno settimanale circa "+Math.round(A.debt)+" h rispetto a 7 h a notte: con una bimba piccola è normale, ma conta sul recupero.");
+    if(A.acwr!=null){ if(A.acwr>1.3) t.push("Carico della settimana "+Math.round((A.acwr-1)*100)+"% sopra la media delle ultime 4: aumento rapido, non aggiungere volume."); else if(A.acwr<0.7) t.push("Carico basso rispetto alle ultime settimane: c'è margine per allenarti di più."); }
+    return t;
+  }
+  function prescribe(d,A){
+    var g=d.getDay(), z=A?A.zone:"green", r={title:"",items:[],extra:[]};
+    var strength = g===2||g===3||g===6, run = g===0, volley = g===1||g===4;
+    if(strength){
+      var main = g===3 ? "sull'affondo indietro" : "sul goblet squat";
+      if(z==="push"){ r.title="Forza: spingi"; r.items=["Sessione completa, recuperi 90\"","+1 serie "+main+", RPE 8 (1 ripetizione in riserva)","Se l'ultima serie esce facile: +1–2 kg la prossima volta"]; }
+      else if(z==="green"){ r.title="Forza: come da piano"; r.items=["Serie previste, RPE 7 (2 ripetizioni in riserva)","Recuperi 60–90\"","Tecnica pulita, niente cedimento"]; }
+      else if(z==="yellow"){ r.title="Forza: versione ridotta"; r.items=["1 serie in meno per esercizio, RPE 6","Tempo controllato 3\" in discesa: stimolo senza fatica","Salta la funicella o fai 3 × 30\" leggeri"]; }
+      else { r.title="Recupero attivo"; r.items=["Camminata 20–30' a passo svelto","Mobilità 10': anche, torace, caviglie","Respirazione 4–6 per 3' (su Mo)"]; }
+    } else if(run){
+      if(z==="push"){ r.title="Corsa: qualità leggera"; r.items=["40' facili","Poi 6 allunghi da 20\" in progressione, recupero camminando","Riesci a parlare per tutta la parte facile"]; }
+      else if(z==="green"){ r.title="Corsa facile"; r.items=["35–40' a ritmo di conversazione (zona 2)","Se respiri a frasi corte, rallenta","Core 2 giri a fine corsa"]; }
+      else if(z==="yellow"){ r.title="Corsa breve"; r.items=["25–30' molto facili, oppure camminata veloce","Niente allunghi né salite"]; }
+      else { r.title="Niente corsa oggi"; r.items=["Camminata 30', anche con Sofia nel passeggino","Mobilità 10'"]; }
+    } else if(volley){
+      r.title="Serata di pallavolo"; r.items=["Niente allenamento personale","Spuntino 60–90' prima: banana + yogurt greco"];
+      if(z==="red"||z==="yellow") r.items.push("Durante il lavoro dimostra poco: oggi la tua energia è limitata");
+    } else {
+      r.title = z==="push"?"Riposo attivo + core":"Riposo attivo"; r.items=["Camminata 30' a passo svelto","10' di mobilità"].concat(z==="push"?["Core extra: 3 giri dead bug 8 + plank 40\""]:[]);
+    }
+    if(A){
+      if(A.sleep!=null && A.sleep<6) r.extra.push("Notte corta: allenati prima delle 21, caffè entro le 14, pisolino di 15–20' se riesci.");
+      if(A.acwr!=null && A.acwr>1.3) r.extra.push("Carico in crescita rapida: questa settimana non aggiungere serie o minuti.");
+      if(A.cv!=null && A.cv>25) r.extra.push("HRV instabile: privilegia la costanza, niente test o massimali.");
+      if(A.belowDays>=3) r.extra.push("HRV sotto la norma per "+A.belowDays+" giorni su 7: valuta 3–4 giorni di scarico (metà volume).");
+      if(A.baseState==="sopra" && (A.rhrDelta==null||A.rhrDelta<=0) && z!=="red") r.extra.push("Buon adattamento: è il momento giusto per progredire i carichi.");
+      if(A.debt!=null && A.debt>=8) r.extra.push("Debito di sonno alto: se possibile organizza una notte intera di recupero (turno notturno a tua moglie, ricambi il favore).");
+    }
+    return r;
+  }
 
   var UMORE=["A terra","Giù","Così così","Bene","Alla grande"];
   var ENERGIA=["Vuoto","Scarico","Normale","Buona","Carico"];
@@ -710,7 +798,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var ylw = p.check && !p.walk && lv==="yellow" && !low && !red;
     if(red){ p={title:"Recupero attivo",dur:"20–30 min",ex:["Camminata a passo svelto, anche con Sofia","5' di mobilità: anche, torace, caviglie","3' di respirazione lenta su Mo"],check:p.check,minima:true,walkish:true}; }
     else if(low){ p={title:"Versione minima",dur:"10 min",ex:MIN,check:p.check,minima:true}; }
-    var meta = ylw ? (current.getDay()===0?"Max 30', tutto a ritmo di conversazione":"1 serie in meno · niente cedimento") : serie(current);
+    var meta = ylw ? (current.getDay()===0?"Max 30', tutto a ritmo di conversazione":"1 serie in meno · niente cedimento") : (rdy&&rdy.push&&p.check&&!p.walk ? serie(current)+" · spingi: +1 serie" : serie(current));
     var tr=document.getElementById("train");
     tr.className="card train"+(p.rest||p.walk||p.walkish?" rest":"");
     tr.innerHTML='<div class="label">'+(p.rest?"Oggi":"Allenamento di oggi")+'</div><h2>'+esc(p.title)+'</h2>'+
@@ -738,12 +826,22 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       var note = rdy.why.length ? cap(rdy.why.join(", "))+"." : "HRV e FC a riposo nella tua norma.";
       if(H.sleep!=null && H.sleep<6 && lv!=="red") note+=" Notte spezzata: con Sofia è normale, conta di più come risponde il cuore.";
       rc.className="card ready "+lv;
-      rc.innerHTML='<div class="label">Readiness · Apple Salute</div><div class="lvl"><span class="dot"></span><h2>'+RLAB[lv][0]+'</h2></div><div style="font-weight:600">'+RLAB[lv][1]+'</div>'+
+      var AA=rdy.A, scoreTxt = AA ? '<div style="display:flex;align-items:baseline;gap:8px"><b style="font-family:var(--display);font-size:44px;line-height:1">'+AA.score+'</b><span class="small muted">/100 recupero · '+ZLAB[AA.zone]+'</span></div>' : '';
+      rc.innerHTML='<div class="label">Readiness · Apple Salute</div><div class="lvl"><span class="dot"></span><h2>'+RLAB[lv][0]+(rdy.push?" +":"")+'</h2></div><div style="font-weight:600">'+(rdy.push?"Pronto: oggi puoi spingere un po' di più.":RLAB[lv][1])+'</div>'+scoreTxt+
         '<div class="stats">'+s1+s2+s3+'</div><div class="small muted">'+esc(note)+(rdy.bh?' Media 7 giorni: HRV '+Math.round(rdy.bh)+(rdy.br?', FC '+Math.round(rdy.br):'')+'.':'')+'</div>'+
         (H.wk&&H.wk.length?'<div class="small">Allenamenti registrati: '+esc(H.wk.join(", "))+'</div>':'')+
         '<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
     }
 
+    var adv=document.getElementById("advice");
+    if(rdy && rdy.A){
+      var P=prescribe(current,rdy.A), it=interpret(rdy.A);
+      adv.innerHTML='<div class="label">Il consiglio di oggi</div><h2>'+esc(P.title)+'</h2><ul class="plain">'+P.items.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul>'+
+        (P.extra.length?'<div class="small" style="display:flex;flex-direction:column;gap:6px">'+P.extra.map(function(x){return '<div>→ '+esc(x)+'</div>';}).join("")+'</div>':'')+
+        (it.length?'<details><summary class="small">Perché: analisi HRV</summary><div class="small muted" style="display:flex;flex-direction:column;gap:6px;margin-top:8px">'+it.map(function(x){return '<div>'+esc(x)+'</div>';}).join("")+'</div></details>':'')+
+        '<a class="btn ghost" href="#coach" data-act="talk-hrv">Chiedi al coach</a>';
+      adv.classList.remove("hidden");
+    } else adv.classList.add("hidden");
     var ad=document.getElementById("adapt"), msg="";
     if(red) msg='<div class="label">Piano adattato</div><div>Readiness rosso: oggi recupero attivo. Conta come allenamento fatto. Domani si riparte.</div>';
     else if(ylw) msg='<div class="label">Piano adattato</div><div>Readiness giallo: stessa sessione, una serie in meno, RPE massimo 7.</div>';
@@ -818,24 +916,33 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       var diff=last.y-first.y;
       pd.textContent=lab(last.y)+" kg · "+(diff>0?"+":"")+lab(diff);
     }
-    var hp=[]; for(var q=27;q>=0;q--){ var hd=addDays(t,-q), hh=hOf(hd); if(hh&&hh.hrv!=null) hp.push({x:27-q,y:hh.hrv,d:hd}); }
-    var hs=document.getElementById("hrvspark"), hh2=document.getElementById("hrvhead");
-    if(hp.length<2){ hh2.textContent="Importa i dati di Salute"; hs.innerHTML='<p class="small muted" style="margin:0">Dalla scheda Oggi, «Importa dati Salute». Più sale l\'HRV, meglio recuperi.</p>'; }
+    var DAYS=42, hp=[]; for(var q=DAYS-1;q>=0;q--){ var hd=addDays(t,-q), hh=hOf(hd); if(hh&&hh.hrv!=null) hp.push({x:DAYS-1-q,y:hh.hrv,d:hd}); }
+    var hs=document.getElementById("hrvspark"), hh2=document.getElementById("hrvhead"), hst=document.getElementById("hrvstats"), htx=document.getElementById("hrvtext");
+    var lastD = hp.length ? hp[hp.length-1].d : t, A = analysis(lastD);
+    if(hp.length<3){ hh2.textContent="Importa i dati di Salute"; hs.innerHTML='<p class="small muted" style="margin:0">Dalla scheda Oggi, «Importa file» o «Aggiorna». Con almeno 10 giorni di dati vedi il tuo range normale.</p>'; hst.innerHTML=""; htx.innerHTML=""; }
     else {
-      var last7=hp.filter(function(p){return p.x>=21;}), prev7=hp.filter(function(p){return p.x>=14&&p.x<21;});
-      var av=function(l){return l.reduce(function(s,p){return s+p.y;},0)/l.length;};
-      hh2.textContent = last7.length ? "Media 7 giorni: "+Math.round(av(last7))+" ms"+(prev7.length?" ("+(av(last7)>=av(prev7)?"+":"")+Math.round(av(last7)-av(prev7))+")":"") : Math.round(hp[hp.length-1].y)+" ms";
-      var ys2=hp.map(function(p){return p.y;}), lo=Math.min.apply(null,ys2)-3, hi=Math.max.apply(null,ys2)+3;
-      var W2=520,H2=150,L2=40,R2=14,T2=12,B2=26;
-      var X2=function(x){return L2+(W2-L2-R2)*x/27;}, Y2=function(y){return T2+(H2-T2-B2)*(1-(y-lo)/(hi-lo));};
-      var pth=hp.map(function(p,i){return (i?"L":"M")+X2(p.x).toFixed(1)+" "+Y2(p.y).toFixed(1);}).join(" ");
-      hs.innerHTML='<svg viewBox="0 0 '+W2+' '+H2+'" width="100%" role="img" aria-label="Andamento HRV">'+
-        '<text x="0" y="'+(Y2(hi-3)+5)+'" font-size="13" fill="#A8B2CC">'+Math.round(hi-3)+'</text><text x="0" y="'+(Y2(lo+3)+5)+'" font-size="13" fill="#A8B2CC">'+Math.round(lo+3)+'</text>'+
-        '<line x1="'+L2+'" x2="'+(W2-R2)+'" y1="'+Y2(hi-3)+'" y2="'+Y2(hi-3)+'" stroke="#26376B"/><line x1="'+L2+'" x2="'+(W2-R2)+'" y1="'+Y2(lo+3)+'" y2="'+Y2(lo+3)+'" stroke="#26376B"/>'+
-        '<path d="'+pth+'" fill="none" stroke="#3DDC97" stroke-width="3" stroke-linejoin="round"/>'+
-        hp.map(function(p){return '<circle cx="'+X2(p.x).toFixed(1)+'" cy="'+Y2(p.y).toFixed(1)+'" r="3" fill="#3DDC97"/>';}).join("")+
+      // media mobile 7 giorni e banda del range normale
+      var roll=hp.map(function(p){ var w=hp.filter(function(o){return o.x<=p.x&&o.x>p.x-7;}).map(function(o){return Math.log(o.y);}); return {x:p.x,y:w.length>=3?Math.exp(meanOf(w)):null}; }).filter(function(p){return p.y!=null;});
+      var ys2=hp.map(function(p){return p.y;}).concat(A&&A.lo?[A.lo,A.hi]:[]), lo=Math.min.apply(null,ys2)-4, hi=Math.max.apply(null,ys2)+4;
+      var W2=520,H2=170,L2=40,R2=14,T2=12,B2=26;
+      var X2=function(x){return L2+(W2-L2-R2)*x/(DAYS-1);}, Y2=function(y){return T2+(H2-T2-B2)*(1-(y-lo)/(hi-lo));};
+      var band = A&&A.lo ? '<rect x="'+L2+'" width="'+(W2-L2-R2)+'" y="'+Y2(A.hi).toFixed(1)+'" height="'+(Y2(A.lo)-Y2(A.hi)).toFixed(1)+'" fill="#3DDC97" opacity=".12"/>'+
+        '<text x="0" y="'+(Y2(A.hi)+5)+'" font-size="13" fill="#A8B2CC">'+Math.round(A.hi)+'</text><text x="0" y="'+(Y2(A.lo)+5)+'" font-size="13" fill="#A8B2CC">'+Math.round(A.lo)+'</text>' : '';
+      var rp=roll.map(function(p,i){return (i?"L":"M")+X2(p.x).toFixed(1)+" "+Y2(p.y).toFixed(1);}).join(" ");
+      hs.innerHTML='<svg viewBox="0 0 '+W2+' '+H2+'" width="100%" role="img" aria-label="HRV giornaliero, media 7 giorni e range normale">'+band+
+        hp.map(function(p){ var c = A&&A.lo ? (p.y<A.lo?"#FF6B4A":p.y>A.hi?"#3DDC97":"#A8B2CC") : "#A8B2CC"; return '<circle cx="'+X2(p.x).toFixed(1)+'" cy="'+Y2(p.y).toFixed(1)+'" r="4" fill="'+c+'"/>';}).join("")+
+        '<path d="'+rp+'" fill="none" stroke="#FFC857" stroke-width="3" stroke-linejoin="round"/>'+
         '<text x="'+L2+'" y="'+(H2-6)+'" font-size="13" fill="#A8B2CC">'+hp[0].d.getDate()+' '+MESI[hp[0].d.getMonth()].slice(0,3)+'</text>'+
-        '<text x="'+(W2-R2)+'" y="'+(H2-6)+'" font-size="13" fill="#A8B2CC" text-anchor="end">'+hp[hp.length-1].d.getDate()+' '+MESI[hp[hp.length-1].d.getMonth()].slice(0,3)+'</text></svg>';
+        '<text x="'+(W2-R2)+'" y="'+(H2-6)+'" font-size="13" fill="#A8B2CC" text-anchor="end">'+hp[hp.length-1].d.getDate()+' '+MESI[hp[hp.length-1].d.getMonth()].slice(0,3)+'</text></svg>'+
+        '<div class="small muted">Punti: HRV di ogni giorno (rosso sotto, verde sopra la norma). Linea gialla: media 7 giorni. Fascia verde: il tuo range normale.</div>';
+      if(A){
+        hh2.textContent = "Recupero "+A.score+"/100 · "+ZLAB[A.zone];
+        var st=function(v,l){ return '<div class="stat"><b style="font-size:30px">'+v+'</b><span class="small muted">'+l+'</span></div>'; };
+        hst.innerHTML = st(Math.round(A.today),"HRV oggi")+st(Math.round(A.base7),"media 7 gg")+st(A.lo?Math.round(A.lo)+"–"+Math.round(A.hi):"—","range normale")+
+          st(A.cv!=null?Math.round(A.cv)+"%":"—","variabilità")+st(A.trend!=null?(A.trend>0?"+":"")+Math.round(A.trend)+"%":"—","trend 7/28 gg")+st(A.rhrDelta!=null?(A.rhrDelta>0?"+":"")+Math.round(A.rhrDelta):"—","FC riposo Δ")+
+          st(A.sleep7!=null?hm(A.sleep7):"—","sonno medio")+st(A.debt!=null?Math.round(A.debt)+"h":"—","debito sonno")+st(A.acwr!=null?A.acwr.toFixed(2):"—","carico 7/28");
+        var it2=interpret(A); htx.innerHTML = (it2.length?it2:["Servono più giorni di dati per un'analisi completa (almeno 10 per il range normale)."]).map(function(x){return '<div>'+esc(x)+'</div>';}).join("");
+      } else { hh2.textContent="Servono almeno 3 giorni negli ultimi 7"; hst.innerHTML=""; htx.innerHTML=""; }
     }
     var startCal=addDays(wi.mon,-21), h="";
     ["L","M","M","G","V","S","D"].forEach(function(x){ h+='<div class="dow">'+x+'</div>'; });
@@ -916,6 +1023,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     lines.push("Oggi: "+GIORNI[t.getDay()]+" "+t.getDate()+" "+MESI[t.getMonth()]+" "+t.getFullYear()+". Settimana "+weekOf(t)+" del blocco ("+serie(t)+").");
     lines.push("Previsto oggi: "+p.title+(p.dur?" ("+p.dur+")":"")+".");
     lines.push(hasCheckin(e) ? "Check-in di oggi: umore "+UMORE[e.umore-1]+" ("+e.umore+"/5), energia "+ENERGIA[e.energia-1]+" ("+e.energia+"/5), sonno circa "+e.sonno+" h"+(lowDay(e,rdy)&&!e.full?" → piano adattato a versione minima":"")+"." : "Check-in di oggi non ancora fatto.");
+    var AN=analysis(t);
+    if(AN){
+      lines.push("Analisi HRV (metodo ln HRV, base 7 gg vs range 60 gg ± 0,5 DS): punteggio recupero "+AN.score+"/100 ("+ZLAB[AN.zone]+"); HRV oggi "+Math.round(AN.today)+" ms, media 7 gg "+Math.round(AN.base7)+(AN.lo?", range normale "+Math.round(AN.lo)+"–"+Math.round(AN.hi)+" (linea di base "+AN.baseState+")":"")+(AN.cv!=null?", CV 7 gg "+Math.round(AN.cv)+"%":"")+(AN.trend!=null?", trend 7/28 gg "+Math.round(AN.trend)+"%":"")+(AN.rhrDelta!=null?", FC riposo "+(AN.rhrDelta>0?"+":"")+Math.round(AN.rhrDelta)+" sulla media 28 gg":"")+(AN.sleep7!=null?", sonno medio 7 gg "+hm(AN.sleep7):"")+(AN.debt!=null?", debito di sonno "+Math.round(AN.debt)+" h":"")+(AN.acwr!=null?", carico acuto/cronico "+AN.acwr.toFixed(2):"")+(AN.belowDays?", giorni sotto la norma in settimana: "+AN.belowDays:"")+".");
+      var PR=prescribe(t,AN); lines.push("Prescrizione dell'app per oggi: "+PR.title+" — "+PR.items.join("; ")+(PR.extra.length?" | Note: "+PR.extra.join(" "):""));
+    }
     lines.push("Contesto sonno: ha una bimba di 9 mesi e si sveglia spesso di notte; il sonno corto è frequente, quindi nel readiness pesa meno di HRV e FC a riposo.");
     if(rdy && rdy.lvl!=="none"){
       var H=rdy.h;
@@ -989,6 +1101,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); syncCal(true); renderOggi(); } }
     else if(act==="done-allen"){ e.c.allen=true; save(); renderOggi(); }
     else if(act==="full"){ e.full=true; save(); renderOggi(); }
+    else if(act==="talk-hrv"){ setTimeout(function(){ send("Analizza il mio HRV, il sonno e il carico degli ultimi giorni come farebbe un coach (Garmin/HRV4Training) e dimmi esattamente come allenarmi oggi e nei prossimi 3 giorni."); },50); }
     else if(act==="talk"){ setTimeout(function(){ send("Oggi l'umore è basso. Aiutami a impostare la giornata."); },50); }
     else if(act==="scroll-checks"){ ev.preventDefault(); document.getElementById("checks").scrollIntoView({behavior:"smooth",block:"start"}); }
   });
