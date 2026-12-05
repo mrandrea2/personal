@@ -96,8 +96,8 @@ function addSleepPoint(acc, p, units) {
   if (!k) return;
   if (!end && hourOf(pick(p, 'date', 'startDate')) >= 12) k = nextDay(k);
   const s = acc.D(k).sleep;
-  const stage = String(pick(p, 'value', 'stage') || '').toLowerCase();
-  if (stage && pick(p, 'qty') != null) { // campione grezzo di una fase
+  const lab = [p.label, p.stage, p.value, p.category].find(x => typeof x === 'string' && x); const stage = String(lab || '').toLowerCase();
+  if (stage && pick(p, 'qty') != null && typeof p.qty === 'number') { // campione grezzo di una fase
     const q = toHours(num(p.qty), units); if (isNaN(q)) return;
     if (stage.includes('awake') || stage.includes('sveglio')) acc.add(s, 'awake', q);
     else if (stage.includes('inbed') || stage.includes('in bed') || stage.includes('a letto')) acc.add(s, 'inbed', q);
@@ -137,6 +137,7 @@ function addMetric(acc, name, units, points, seen) {
 }
 
 function addWorkout(acc, w) {
+  w = camel(w); if (!w.name && (w.displayName || w.activityType || w.workoutType)) w.name = w.displayName || w.activityType || w.workoutType;
   const k = dayOf(pick(w, 'start', 'startDate', 'date')); if (!k) return;
   let min = null;
   const P = x => Date.parse(String(x || '').replace(' ', 'T').replace(/ ([+-]\d{2})(\d{2})$/, '$1:$2'));
@@ -150,14 +151,14 @@ function addWorkout(acc, w) {
 // Cerca metriche e allenamenti ovunque si trovino nel JSON (le versioni dell'app li annidano in modo diverso)
 const TYPE_KEYS = ['type', 'identifier', 'dataType', 'quantityType', 'sampleType', 'metric', 'name'];
 const isPoint = o => o && typeof o === 'object' && !Array.isArray(o) && (pick(o, 'date', 'startDate', 'start_date', 'start', 'timestamp', 'time', 'day', 'endDate', 'end_date') != null);
-const TYPE_FIELDS = ['name', 'type', 'identifier', 'metric', 'dataType', 'data_type', 'quantityType', 'quantity_type', 'sampleType', 'sample_type', 'metricName', 'metric_name', 'hkType', 'key'];
+const TYPE_FIELDS = ['name', 'display_name', 'displayName', 'id', 'type', 'identifier', 'metric', 'dataType', 'data_type', 'quantityType', 'quantity_type', 'sampleType', 'sample_type', 'metricName', 'metric_name', 'hkType', 'key', 'category'];
 function walkJSON(obj, acc, seen, depth = 0) {
   if (!obj || typeof obj !== 'object' || depth > 8) return;
   if (Array.isArray(obj)) {
     for (const it of obj) {
       if (!it || typeof it !== 'object') continue;
       if (it.name != null && Array.isArray(it.data)) { addMetric(acc, it.name, it.units || it.unit, it.data, seen); continue; }
-      if ((it.start || it.startDate) && (it.workoutActivityType || (it.name && (it.end || it.endDate || it.duration != null)) ) && !METRIC(it.name) && !Array.isArray(it.data) && !/sleep/i.test(String(it.name))) { seen.__workouts = (seen.__workouts || 0) + 1; addWorkout(acc, it); continue; }
+      if ((it.start || it.startDate || it.start_date) && (it.workoutActivityType || it.activity_type || it.display_name || (it.name && (it.end || it.endDate || it.duration != null)) ) && !METRIC(it.name) && !Array.isArray(it.data) && !/sleep/i.test(String(it.name))) { seen.__workouts = (seen.__workouts || 0) + 1; addWorkout(acc, it); continue; }
       // campione "piatto" stile HealthKit: {type, value, startDate, endDate, unit}
       if (isPoint(it)) { const tk = TYPE_FIELDS.find(k => typeof it[k] === 'string' && METRIC(it[k])); if (tk) { addMetric(acc, it[tk], it.unit || it.units, [it], seen); continue; } }
       walkJSON(it, acc, seen, depth + 1);
