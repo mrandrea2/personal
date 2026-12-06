@@ -50,7 +50,11 @@ async function redis(conf, cmds) {
 const dayOf = s => {
   if (s == null || s === '') return null;
   if (typeof s === 'number') { const d = new Date(s < 1e12 ? s * 1000 : s); return isNaN(d) ? null : romeDay(d); }
-  const str = String(s), m = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  const str = String(s).trim();
+  // con fuso esplicito (Z o +01:00 / +0100) converti all'ora di Roma: 2026-12-05T23:00:00Z è il 6 dicembre in Italia
+  const z = str.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(:\d{2})?(\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})$/);
+  if (z) { let tz = z[5]; if (tz !== 'Z' && !tz.includes(':')) tz = tz.slice(0, 3) + ':' + tz.slice(3); const d = new Date(z[1] + 'T' + z[2] + (z[3] || ':00') + tz); if (!isNaN(d)) return romeDay(d); }
+  const m = str.match(/^(\d{4}-\d{2}-\d{2})/);
   if (m) return m[1];
   const d = new Date(str); return isNaN(d) ? null : romeDay(d);
 };
@@ -324,6 +328,9 @@ export default async function handler(req, res) {
       // Registro dell'ultimo invio: solo nomi delle metriche e conteggi, nessun valore
       const log = { at: Date.now(), formato: format, dimensione_kb: Math.round(size / 1024), metriche_ricevute: seen, giorni_riconosciuti: keys.length, da: keys[0] || null, a: keys[keys.length - 1] || null, content_type: req.headers['content-type'] || null, struttura };
       const cmds = [['SET', 'health:lastpost', JSON.stringify(log)]];
+      // una tantum: cancella i giorni salvati prima della correzione del fuso orario (erano spostati di un giorno)
+      const [schema] = await redis(conf, [['GET', 'health:schema']]);
+      if (keys.length && schema.result !== '2') { await redis(conf, [['DEL', KEY], ['SET', 'health:schema', '2']]); }
       if (keys.length) {
         const [old] = await redis(conf, [['HMGET', KEY, ...keys]]);
         keys.forEach((k, i) => {
