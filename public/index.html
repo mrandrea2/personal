@@ -442,7 +442,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   function addDays(d,n){ var x=new Date(d); x.setDate(x.getDate()+n); return x; }
   function today(){ var n=new Date(); return new Date(n.getFullYear(),n.getMonth(),n.getDate()); }
   function dayIndex(d){ return Math.round((d-START)/86400000); }
-  function weekOf(d){ return Math.max(1,Math.floor(dayIndex(d)/7)+1); }
+  // blocchi di 4 settimane che ripartono da soli: blocco 1 dal 2 novembre, poi 2, 3…
+  function blockOf(d){ return Math.max(1,Math.floor(Math.max(0,dayIndex(d))/28)+1); }
+  function weekOf(d){ return Math.floor(Math.max(0,dayIndex(d))%28/7)+1; }
   function esc(s){ return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];}); }
   var current = today();
 
@@ -468,7 +470,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   ];
 
   var SERIE={1:"2 serie · RPE 6",2:"3 serie · RPE 7",3:"3 serie · +2 rip o +1–2 kg",4:"Scarico · 2 serie"};
-  function serie(d){ var w=weekOf(d); return w>4?"Blocco finito: fai il punto":SERIE[w]; }
+  var SERIE2={1:"3 serie · RPE 7 · +1–2 kg sul blocco prima",2:"3 serie · RPE 7–8",3:"4 serie sul primo esercizio · RPE 8",4:"Scarico · 2 serie, stessi carichi"};
+  function serie(d){ var w=weekOf(d); return blockOf(d)>1 ? SERIE2[w] : SERIE[w]; }
   var A=["Goblet squat 10","Rematore 10 per lato","Piegamenti 8–12","Stacco rumeno 10","Dead bug 8 per lato"];
   var B=["Affondo indietro 8 per lato","Lento avanti in ginocchio 10","Leg curl su fitball 10","Face pull con elastico 15","Plank 30–45\""];
   function plan(d){
@@ -787,7 +790,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var k=key(current), e=entries[k]||{c:{}}, p=plan(current), t=today(), isT=k===key(t);
     document.getElementById("date").textContent=(isT?"Oggi · ":"")+cap(GIORNI[current.getDay()])+" "+current.getDate()+" "+MESI[current.getMonth()];
     var w=weekOf(current);
-    document.getElementById("weekchip").textContent= w>4 ? "Blocco concluso" : "Settimana "+w+" di 4";
+    document.getElementById("weekchip").textContent= "Blocco "+blockOf(current)+" · Settimana "+w+" di 4";
     document.getElementById("next").disabled = k>=key(t);
     var f=FRASI[Math.max(0,dayIndex(current))%FRASI.length];
     document.getElementById("phrase").innerHTML=esc(f[0])+" <em>"+esc(f[1])+"</em>";
@@ -1025,7 +1028,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   function context(){
     var t=today(), k=key(t), e=entries[k]||{c:{}}, p=plan(t), it=items(t), lines=[];
     var rdy=readiness(t);
-    lines.push("Oggi: "+GIORNI[t.getDay()]+" "+t.getDate()+" "+MESI[t.getMonth()]+" "+t.getFullYear()+". Settimana "+weekOf(t)+" del blocco ("+serie(t)+").");
+    lines.push("Oggi: "+GIORNI[t.getDay()]+" "+t.getDate()+" "+MESI[t.getMonth()]+" "+t.getFullYear()+". Blocco "+blockOf(t)+", settimana "+weekOf(t)+" di 4 ("+serie(t)+"). I blocchi ripartono da soli ogni 4 settimane con progressione.");
     lines.push("Previsto oggi: "+p.title+(p.dur?" ("+p.dur+")":"")+".");
     lines.push(hasCheckin(e) ? "Check-in di oggi: umore "+UMORE[e.umore-1]+" ("+e.umore+"/5), energia "+ENERGIA[e.energia-1]+" ("+e.energia+"/5), sonno circa "+e.sonno+" h"+(lowDay(e,rdy)&&!e.full?" → piano adattato a versione minima":"")+"." : "Check-in di oggi non ancora fatto.");
     var AN=analysis(t);
