@@ -122,7 +122,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 .composer textarea{resize:none;min-height:50px;max-height:140px;border-radius:16px}
 .send{height:50px;padding:0 18px;border-radius:16px;background:var(--gold);color:#2A1B00;font-weight:800}
 .send:disabled{opacity:.5}
-.coachpad{height:90px}
+.coachpad{height:190px}
 
 /* TABS */
 .tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(11,20,48,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:6px 8px calc(6px + var(--safe-b));z-index:5}
@@ -205,6 +205,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   <section class="card now" id="now"></section>
   <section class="card ready" id="ready"></section>
   <section class="card hidden" id="advice"></section>
+  <section class="card hidden" id="weekcard"></section>
   <section class="card adapt hidden" id="adapt"></section>
   <section class="card train" id="train"></section>
   <section class="card done hidden" id="done"><h2>Giornata completa</h2><div>Hai fatto tutto. Domani si riparte da qui.</div></section>
@@ -476,15 +477,68 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   function serie(d){ var w=weekOf(d); return blockOf(d)>1 ? SERIE2[w] : SERIE[w]; }
   var A=["Goblet squat 10","Rematore 10 per lato","Piegamenti 8–12","Stacco rumeno 10","Dead bug 8 per lato"];
   var B=["Affondo indietro 8 per lato","Lento avanti in ginocchio 10","Leg curl su fitball 10","Face pull con elastico 15","Plank 30–45\""];
+  // ---------- SETTIMANA FLESSIBILE: 4 sedute (A, B, A + funicella, corsa) nei giorni con agenda più leggera ----------
+  var SESS={
+    A:{id:"A",title:"Sessione A", dur:"20–25 min", ex:A, check:"Sessione A fatta"},
+    B:{id:"B",title:"Sessione B", dur:"20–25 min", ex:B, check:"Sessione B fatta"},
+    A2:{id:"A2",title:"Sessione A + funicella", dur:"30 min", ex:A.concat(["Funicella 6 × 30\""]), check:"Sessione A fatta"},
+    RUN:{id:"RUN",title:"Corsa facile + core", dur:"30–40 min", ex:["Corsa a ritmo di conversazione","2 giri: dead bug 8 per lato, plank 30–45\""], check:"Corsa fatta"},
+    VOLLEY:{id:"VOLLEY",title:"Serata di pallavolo", ex:["Niente allenamento personale","Spuntino 60–90' prima: banana + yogurt greco"], rest:true},
+    WALK:{id:"WALK",title:"Riposo attivo", dur:"20–30 min", ex:["Camminata a passo svelto, anche con Sofia"], check:"Camminata fatta", walk:true}
+  };
+  var SHORT={A:"Sessione A",B:"Sessione B",A2:"A + funicella",RUN:"Corsa",VOLLEY:"Pallavolo",WALK:"Riposo attivo"};
+  function fixedId(d){ var g=d.getDay(); return g===2?"A":g===3?"B":g===6?"A2":g===0?"RUN":(g===1||g===4)?"VOLLEY":"WALK"; }
+  var VOLLEY_RX=/pallavolo|volley|arena|allenamento squadra|\bb2\b|\ba3\b|u19/i;
+  function dayLoad(k){
+    var l=evsOn(k).filter(function(e){ return !e.allDay && !e.free; }), busy=0, eve=0, volley=false;
+    l.forEach(function(e){ var a=+e.start.slice(11,13)*60+ +e.start.slice(14,16), b=e.end.slice(0,10)>k?24*60:+e.end.slice(11,13)*60+ +e.end.slice(14,16), m=Math.max(0,b-a);
+      busy+=m; if(b>17*60) eve+=Math.max(0,b-Math.max(a,17*60)); if(VOLLEY_RX.test(e.title||"") && b>16*60) volley=true; });
+    return {busy:busy/60, eve:eve/60, volley:volley, n:l.length};
+  }
+  var wpCache={stamp:"",map:null};
+  function mondayOf(d){ return addDays(d,-((d.getDay()+6)%7)); }
+  function weekPlan(){
+    var t=today(), mon=mondayOf(t), stamp=(cal&&cal.at)+"|"+key(t)+"|"+new Date().getHours();
+    for(var i=0;i<7;i++){ var x=entries[key(addDays(mon,i))]; stamp+="|"+(x&&x.sess||"")+(x&&x.c&&x.c.allen?1:0)+(x&&x.full?1:0); }
+    if(wpCache.stamp===stamp) return wpCache.map;
+    var map={}, info={}, done={}, calVolley=false;
+    for(var j=0;j<7;j++){ var dj=addDays(mon,j); if(dj>=t && dayLoad(key(dj)).volley) calVolley=true; }
+    for(var i2=0;i2<7;i2++){
+      var d=addDays(mon,i2), k=key(d), e=entries[k]||{}, L=dayLoad(k);
+      var volley = calVolley ? L.volley : (d.getDay()===1||d.getDay()===4);
+      info[k]={busy:L.busy, eve:L.eve, volley:volley};
+      var isDone = e.c && e.c.allen;
+      if(d<t || (k===key(t) && isDone)){ map[k] = e.sess || (isDone ? fixedId(d) : (volley?"VOLLEY":"WALK")); if(isDone && SESS[map[k]] && !SESS[map[k]].walk && !SESS[map[k]].rest) done[map[k]]=1; }
+    }
+    var remaining=["A","B","A2","RUN"].filter(function(s){ return !done[s]; });
+    var rdy=readiness(t), lvl=rdy?rdy.lvl:"none", nowH=new Date().getHours();
+    var cands=[]; for(var i3=0;i3<7;i3++){ var d3=addDays(mon,i3), k3=key(d3);
+      if(map[k3]) continue; if(info[k3].volley){ map[k3]="VOLLEY"; continue; }
+      if(k3===key(t) && nowH>=21){ map[k3]="WALK"; continue; }
+      cands.push(d3); }
+    var pairs=[]; remaining.forEach(function(sx){ cands.forEach(function(d4){ var k4=key(d4), I=info[k4], wk=d4.getDay()===0||d4.getDay()===6;
+      var sc=10-Math.min(I.busy,10)-(I.eve>1.5?3:0)+(sx==="RUN"&&wk?2.5:0)+(sx==="A2"&&wk?1:0);
+      if(k4===key(t)){ if(lvl==="red") sc-=12; else if(lvl==="yellow") sc-=2; if(nowH>=17) sc-=1; }
+      sc += (fixedId(d4)===sx ? 0.6 : 0); // a parità di agenda resta il giorno abituale
+      pairs.push({s:sx,k:k4,d:d4,sc:sc}); }); });
+    pairs.sort(function(a,b){ return b.sc-a.sc; });
+    var usedS={}, usedK={};
+    function clash(sx,d5){ if(sx!=="A"&&sx!=="A2") return false; var other=sx==="A"?"A2":"A"; return [-1,1].some(function(o){ return map[key(addDays(d5,o))]===other; }); }
+    pairs.forEach(function(pq){ if(usedS[pq.s]||usedK[pq.k]||clash(pq.s,pq.d)) return; map[pq.k]=pq.s; usedS[pq.s]=1; usedK[pq.k]=1; });
+    cands.forEach(function(d6){ if(!map[key(d6)]) map[key(d6)]="WALK"; });
+    var skipped=remaining.filter(function(sx){ return !usedS[sx]; });
+    wpCache={stamp:stamp,map:{days:map,info:info,skipped:skipped,mon:mon}};
+    return wpCache.map;
+  }
+  function flexId(d){
+    var t=today(), e=entries[key(d)];
+    if(d<mondayOf(t)) return (e&&e.sess) || fixedId(d);
+    if(!cal || !cal.calendars || d>=addDays(mondayOf(t),7)) return (d<t && e&&e.sess) || fixedId(d);
+    return weekPlan().days[key(d)] || fixedId(d);
+  }
   function plan(d){
-    var g=d.getDay();
     if(d<FIRST) return {title:"Si parte martedì", ex:["Oggi niente allenamento personale","Da domani spunta già le voci sul cibo"], rest:true};
-    if(g===2) return {title:"Sessione A", dur:"20–25 min", ex:A, check:"Sessione A fatta"};
-    if(g===3) return {title:"Sessione B", dur:"20–25 min", ex:B, check:"Sessione B fatta"};
-    if(g===6) return {title:"Sessione A + funicella", dur:"30 min", ex:A.concat(["Funicella 6 × 30\""]), check:"Sessione A fatta"};
-    if(g===0) return {title:"Corsa facile + core", dur:"30–40 min", ex:["Corsa a ritmo di conversazione","2 giri: dead bug 8 per lato, plank 30–45\""], check:"Corsa fatta"};
-    if(g===1||g===4) return {title:"Serata di pallavolo", ex:["Niente allenamento personale","Spuntino 60–90' prima: banana + yogurt greco"], rest:true};
-    return {title:"Riposo attivo", dur:"20–30 min", ex:["Camminata a passo svelto, anche con Sofia"], check:"Camminata fatta", walk:true};
+    return SESS[flexId(d)];
   }
   var BASE=[
     {k:"prot",b:"Proteine a ogni pasto",s:"Due palmi a pranzo e a cena"},
@@ -852,6 +906,15 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
         '<a class="btn ghost" href="#coach" data-act="talk-hrv">Chiedi al coach</a>';
       adv.classList.remove("hidden");
     } else adv.classList.add("hidden");
+    var wc=document.getElementById("weekcard");
+    if(cal && cal.calendars && key(current)===key(t)){
+      var W=weekPlan(), rows="";
+      for(var wi2=0;wi2<7;wi2++){ var dw=addDays(W.mon,wi2), kw=key(dw), id=W.days[kw], I=W.info[kw], ew=entries[kw]||{}, past=dw<t, isToday=kw===key(t), moved=id!==fixedId(dw) && dw>=FIRST && SESS[id] && !SESS[id].walk && !SESS[id].rest;
+        rows+='<div class="ev'+(past?' past':'')+(isToday?' nowev':'')+'"><time>'+cap(GIORNI[dw.getDay()]).slice(0,3)+' '+dw.getDate()+'</time><div><b>'+esc(SHORT[id]||id)+(ew.c&&ew.c.allen?' ✓':'')+'</b><span class="s">'+(I.busy?Math.round(I.busy*10)/10+' h di impegni':'agenda libera')+(moved&&!past?' · spostata in base all\'agenda':'')+'</span></div></div>'; }
+      wc.innerHTML='<div class="label">La tua settimana</div><h2>Piano flessibile</h2><div class="small muted">Le 4 sedute vanno nei giorni con meno impegni in agenda, evitando le serate di pallavolo. Si aggiorna da solo quando cambia il calendario o quando spunti una seduta.</div><div class="agenda">'+rows+'</div>'+
+        (W.skipped.length?'<div class="small" style="color:var(--gold)">Settimana piena: non c\'è spazio per '+W.skipped.map(function(x){return SHORT[x];}).join(", ")+'. Va bene così: conta la costanza.</div>':'');
+      wc.classList.remove("hidden");
+    } else wc.classList.add("hidden");
     var ad=document.getElementById("adapt"), msg="";
     if(red) msg='<div class="label">Piano adattato</div><div>Readiness rosso: oggi recupero attivo. Conta come allenamento fatto. Domani si riparte.</div>';
     else if(ylw) msg='<div class="label">Piano adattato</div><div>Readiness giallo: stessa sessione, una serie in meno, RPE massimo 7.</div>';
@@ -982,7 +1045,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       else if(cal) { cal.error=d.error; }
       else cal={at:0,calendars:0,events:[],error:d.error};
     }catch(e){}
-    calBusy=false; if(view()==="mente") renderMente();
+    calBusy=false; render();
   }
   function evsOn(k){ return cal&&cal.events ? cal.events.filter(function(e){ return evDay(e.start)===k || (e.allDay && evDay(e.start)<=k && evDay(e.end)>k); }) : []; }
   function evLine(e){ return (e.allDay?"tutto il giorno":hhmm(e.start)+"–"+hhmm(e.end))+" "+e.title+(e.loc?" ("+e.loc+")":""); }
@@ -1090,6 +1153,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     lines.push("Fatto oggi: "+(it.filter(function(i){return e.c&&e.c[i.k];}).map(function(i){return i.b;}).join(", ")||"niente ancora")+".");
     lines.push("Da fare: "+(it.filter(function(i){return !(e.c&&e.c[i.k]);}).map(function(i){return i.b;}).join(", ")||"niente")+".");
     lines.push(agendaCtx());
+    if(cal && cal.calendars){ var WP=weekPlan(), wl=[]; for(var q=0;q<7;q++){ var dq=addDays(WP.mon,q), kq=key(dq); wl.push(cap(GIORNI[dq.getDay()])+" "+dq.getDate()+": "+(SHORT[WP.days[kq]]||WP.days[kq])+((entries[kq]||{}).c&&(entries[kq]||{}).c.allen?" (fatta)":"")+" ["+Math.round(WP.info[kq].busy*10)/10+" h impegni]"); }
+      lines.push("Piano settimanale flessibile calcolato dall'app in base all'agenda: "+wl.join("; ")+(WP.skipped.length?". Non entra: "+WP.skipped.join(", "):"")+"."); }
     lines.push(todoCtx());
     lines.push("Ultimi 7 giorni:");
     for(var i=6;i>=0;i--){
@@ -1142,7 +1207,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   // ---------- EVENTI ----------
   document.getElementById("checks").addEventListener("click",function(ev){
     var b=ev.target.closest(".check"); if(!b) return;
-    var e=entry(key(current)), f=b.getAttribute("data-k"); e.c[f]=!e.c[f]; save(); renderOggi();
+    var e=entry(key(current)), f=b.getAttribute("data-k"); e.c[f]=!e.c[f]; if(f==="allen"){ if(e.c.allen) e.sess=plan(current).id; } save(); renderOggi();
     if(navigator.vibrate) try{ navigator.vibrate(10); }catch(x){}
   });
   document.getElementById("v-oggi").addEventListener("click",function(ev){
@@ -1152,7 +1217,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     else if(act==="import"){ document.getElementById("hfile").click(); }
     else if(act==="sync"){ var st=document.getElementById("hstatus"); if(st) st.textContent="Aggiorno…"; syncHealth(true); }
     else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); syncCal(true); renderOggi(); } }
-    else if(act==="done-allen"){ e.c.allen=true; save(); renderOggi(); }
+    else if(act==="done-allen"){ e.c.allen=true; e.sess=plan(current).id; save(); renderOggi(); }
     else if(act==="full"){ e.full=true; save(); renderOggi(); }
     else if(act==="notifon"){ enableNotif(); }
     else if(act==="notiftest"){ testNotif(); }
