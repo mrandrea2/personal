@@ -7,6 +7,8 @@
 // Accesso: header "Authorization: Bearer <token>". Nel codice c'è solo l'hash SHA-256 del token.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { sendAll } from './push.js';
+import { romeNow, morningMessage } from './_logic.js';
 
 const TOKEN_SHA256 = '2916d9ceea0915f537ac06c396e8c62ac60a48adddfe002a90d66fc4f9813e25';
 const KEY = 'health:days';
@@ -340,6 +342,20 @@ export default async function handler(req, res) {
         cmds.push(['SET', 'health:updated', String(Date.now())]);
       }
       await redis(conf, cmds);
+      // notifica del mattino appena arriva l'HRV di oggi (una volta al giorno)
+      try {
+        const now = romeNow();
+        if (incoming[now.key] && incoming[now.key].hrv != null && now.hour >= 5 && now.hour < 12) {
+          const [nx] = await redis(conf, [['SET', `push:sent:${now.key}:mattino`, '1', 'NX', 'EX', '172800']]);
+          if (nx.result === 'OK') {
+            const ks = []; for (let i = 0; i < 62; i++) { const d = new Date(now.key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i); ks.push(d.toISOString().slice(0, 10)); }
+            const [v] = await redis(conf, [['HMGET', KEY, ...ks]]); const all = {};
+            (v.result || []).forEach((x, i) => { if (x) try { all[ks[i]] = JSON.parse(x); } catch {} });
+            const msg = morningMessage(all, now.key, now.wd);
+            if (msg) await sendAll(conf, { ...msg, url: '/', tag: 'mattino' });
+          }
+        }
+      } catch (e) { log.notifica = 'errore: ' + e.message; }
       return res.status(200).json({ ok: true, ...log });
     }
 

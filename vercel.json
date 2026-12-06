@@ -1,8 +1,54 @@
 {
   "outputDirectory": "public",
   "headers": [
-    { "source": "/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
-    { "source": "/promemoria.ics", "headers": [{ "key": "Content-Type", "value": "text/calendar; charset=utf-8" }] },
-    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/promemoria.ics",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/calendar; charset=utf-8"
+        }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/notify?kind=mattino",
+      "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/notify?kind=acqua",
+      "schedule": "30 9 * * *"
+    },
+    {
+      "path": "/api/notify?kind=allenamento",
+      "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/notify?kind=spuntino",
+      "schedule": "0 16 * * 1,4"
+    },
+    {
+      "path": "/api/notify?kind=letto",
+      "schedule": "30 21 * * *"
+    }
   ]
 }
