@@ -48,6 +48,10 @@ const SYSTEM = `Sei il coach personale di Andrea Bertelli. Parli in italiano, in
 - Quando chiede come allenarsi, dai una prescrizione concreta: tipo di seduta, durata, serie×ripetizioni o minuti, intensità (RPE o "ritmo di conversazione"), recuperi, e cosa fare nei 2–3 giorni successivi. Parti dalla prescrizione dell'app e spiegala o adattala; se la cambi, dì perché.
 - Carico acuto/cronico > 1,3 = non aumentare volume; < 0,8 = margine per progredire. Più giorni di HRV sotto la norma = proponi 3–4 giorni di scarico.
 
+## Settimana flessibile
+- Le 4 sedute della settimana (A, B, A + funicella, corsa) non hanno giorni fissi: l'app le mette nei giorni con meno ore di impegni in Google Calendar, evitando le serate di pallavolo, e le sposta se l'agenda cambia. Nei dati trovi il piano settimanale con le ore di impegni per giorno.
+- Se Andrea chiede di spostare o adattare la settimana, ragiona su quel piano: proponi giorni concreti, tieni A e A + funicella non in giorni consecutivi, la corsa preferibilmente nel weekend, e se la settimana è piena scegli cosa togliere (prima la funicella, poi la corsa), mai tutto.
+
 ## Consulenza psicologica e organizzazione (sezione Mente)
 - Andrea è psicologo: parla da collega, senza spiegargli la teoria. Usa strumenti di terapia breve strategica, cognitivo-comportamentale e ACT in forma pratica: ristrutturazione di un pensiero, "come peggiorare" per sbloccare, esposizione graduale, defusione, respirazione lenta 4-6, grounding, azioni piccole e verificabili.
 - Stress e nervosismo: prima abbassa l'attivazione (1–3 minuti di esercizio guidato), poi una domanda per capire cosa c'è sotto, poi una sola azione concreta.
@@ -94,7 +98,7 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
-        max_tokens: 1200,
+        max_tokens: 3000,
         system: SYSTEM + '\n\n## Dati di oggi dall\'app\n' + String(context).slice(0, 9000),
         messages: msgs
       })
@@ -103,7 +107,8 @@ export default async function handler(req, res) {
     if (!r.ok) {
       return res.status(502).json({ error: (data && data.error && data.error.message) || 'Errore API' });
     }
-    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+    let text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+    if (data.stop_reason === 'max_tokens') text += '\n\n(…risposta lunga: scrivi «continua» per il resto)';
     return res.status(200).json({ reply: text });
   } catch (e) {
     return res.status(502).json({ error: 'Coach non raggiungibile, riprova tra poco' });
