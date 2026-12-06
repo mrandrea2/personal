@@ -2,5 +2,8 @@
   "name": "andrea-coach",
   "private": true,
   "type": "module",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
 }

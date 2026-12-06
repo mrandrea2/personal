@@ -233,6 +233,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     </details>
   </section>
 
+  <section class="card" id="notifcard"></section>
+
   <section class="card">
     <h2>Promemoria</h2>
     <p style="margin:0">Aggiungi al Calendario dell'iPhone i promemoria ricorrenti, con notifica anche sull'Apple Watch: check-in del mattino, allenamenti, spuntino pre-pallavolo, prep della domenica, check-in serale e ora di andare a letto.</p>
@@ -865,6 +867,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       : '<span class="muted">Check-in non ancora fatto</span>';
     var st=streak(); document.getElementById("streak").textContent = st>=2 ? "Serie: "+st+" giorni di fila" : (st===1?"Serie iniziata: 1 giorno":"");
 
+    renderNotif();
     var tip=TIPS[Math.max(0,dayIndex(current))%TIPS.length];
     document.getElementById("tipcat").textContent=tip[0];
     document.getElementById("tip").textContent=tip[1];
@@ -1024,6 +1027,48 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     return "Agenda (Google Calendar, ora "+pad(new Date().getHours())+":"+pad(new Date().getMinutes())+"):\n"+lines.join("\n");
   }
 
+  // ---------- NOTIFICHE PUSH ----------
+  function standalone(){ return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone===true; }
+  function b64u(s){ var p="=".repeat((4-s.length%4)%4), b=atob((s+p).replace(/-/g,"+").replace(/_/g,"/")), a=new Uint8Array(b.length); for(var i=0;i<b.length;i++) a[i]=b.charCodeAt(i); return a; }
+  var notifState=null;
+  async function checkNotif(){
+    try{ if(!("serviceWorker" in navigator)||!("PushManager" in window)) { notifState="nosupport"; return; }
+      var reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription();
+      notifState = sub && Notification.permission==="granted" ? "on" : Notification.permission==="denied" ? "denied" : "off";
+    }catch(e){ notifState="off"; }
+    renderNotif();
+  }
+  function renderNotif(){
+    var c=document.getElementById("notifcard"); if(!c) return;
+    var list='<ul class="plain small"><li>Mattino: readiness e allenamento del giorno, appena arrivano i dati</li><li>10:30 acqua · 14:00 allenamento adattato · 17:00 spuntino (lun e gio) · 22:30 a letto</li></ul>';
+    var h='<h2>Notifiche</h2>';
+    if(!standalone()) c.innerHTML=h+'<div>Per ricevere le notifiche (anche sull\'Apple Watch) l\'app va aperta dalla schermata Home.</div><ol class="plain small"><li>In Safari tocca <b>Condividi</b> (il quadrato con la freccia).</li><li><b>Aggiungi alla schermata Home</b>.</li><li>Apri l\'app dall\'icona «Coach» e torna qui.</li></ol>'+list;
+    else if(!syncToken()) c.innerHTML=h+'<div class="small muted">Prima inserisci il codice di sincronizzazione nella card Readiness.</div>'+list;
+    else if(notifState==="nosupport") c.innerHTML=h+'<div class="small muted">Questo iPhone non supporta le notifiche delle web app: serve iOS 16.4 o successivo.</div>';
+    else if(notifState==="denied") c.innerHTML=h+'<div class="small muted">Le notifiche sono bloccate: Impostazioni → Notifiche → Coach → Consenti notifiche.</div>';
+    else if(notifState==="on") c.innerHTML=h+'<div><b>Attive ✓</b> Arrivano sull\'iPhone e, quando è bloccato, sull\'Apple Watch.</div>'+list+'<div class="row" style="display:flex;gap:8px"><button class="btn ghost" data-act="notiftest">Invia una prova</button></div><div class="small" id="notifmsg"></div>';
+    else c.innerHTML=h+list+'<button class="btn gold" data-act="notifon">Attiva notifiche</button><div class="small" id="notifmsg"></div>';
+  }
+  async function enableNotif(){
+    var m=document.getElementById("notifmsg"), say=function(t){ if(m) m.textContent=t; };
+    try{
+      say("Chiedo il permesso…");
+      var perm=await Notification.requestPermission(); if(perm!=="granted"){ say("Permesso non concesso."); notifState=perm==="denied"?"denied":"off"; renderNotif(); return; }
+      var reg=await navigator.serviceWorker.ready, kr=await fetch("/api/push?key=1"), k=await kr.json();
+      if(!k.publicKey) throw new Error(k.error||"chiave mancante");
+      var sub=await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64u(k.publicKey)});
+      var r=await fetch("/api/push",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+syncToken()},body:JSON.stringify({subscription:sub.toJSON()})});
+      if(!r.ok){ var d=await r.json().catch(function(){return {};}); throw new Error(d.error||("errore "+r.status)); }
+      notifState="on"; renderNotif(); testNotif();
+    }catch(e){ say("Non riuscito: "+e.message); }
+  }
+  async function testNotif(){
+    var m=document.getElementById("notifmsg");
+    try{ var r=await fetch("/api/push",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+syncToken()},body:JSON.stringify({test:true})}); var d=await r.json();
+      if(m) m.textContent = r.ok ? "Prova inviata a "+d.inviati+" dispositivo/i: dovrebbe arrivare tra pochi secondi." : (d.error||"Errore"); }
+    catch(e){ if(m) m.textContent="Offline: riprova."; }
+  }
+
   // ---------- COACH ----------
   function context(){
     var t=today(), k=key(t), e=entries[k]||{c:{}}, p=plan(t), it=items(t), lines=[];
@@ -1109,6 +1154,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); syncCal(true); renderOggi(); } }
     else if(act==="done-allen"){ e.c.allen=true; save(); renderOggi(); }
     else if(act==="full"){ e.full=true; save(); renderOggi(); }
+    else if(act==="notifon"){ enableNotif(); }
+    else if(act==="notiftest"){ testNotif(); }
     else if(act==="talk-hrv"){ setTimeout(function(){ send("Analizza il mio HRV, il sonno e il carico degli ultimi giorni come farebbe un coach (Garmin/HRV4Training) e dimmi esattamente come allenarmi oggi e nei prossimi 3 giorni."); },50); }
     else if(act==="talk"){ setTimeout(function(){ send("Oggi l'umore è basso. Aiutami a impostare la giornata."); },50); }
     else if(act==="scroll-checks"){ ev.preventDefault(); document.getElementById("checks").scrollIntoView({behavior:"smooth",block:"start"}); }
@@ -1194,7 +1241,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 
   render();
   maybeAsk();
-  syncHealth(false); syncCal(false);
+  syncHealth(false); syncCal(false); checkNotif();
   if("serviceWorker" in navigator){ window.addEventListener("load",function(){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }); }
 })();
 </script>
