@@ -1369,7 +1369,15 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   render();
   maybeAsk();
   syncHealth(false); syncCal(false); checkNotif();
-  if("serviceWorker" in navigator){ window.addEventListener("load",function(){ navigator.serviceWorker.register("/sw.js").catch(function(){}); }); }
+  // aggiornamenti automatici: controlla una nuova versione a ogni apertura e ricarica appena è pronta
+  if("serviceWorker" in navigator){
+    var swReloaded=false;
+    navigator.serviceWorker.addEventListener("controllerchange",function(){ if(swReloaded) return; swReloaded=true; location.reload(); });
+    window.addEventListener("load",function(){ navigator.serviceWorker.register("/sw.js",{updateViaCache:"none"}).then(function(reg){
+      reg.update().catch(function(){});
+      document.addEventListener("visibilitychange",function(){ if(!document.hidden) reg.update().catch(function(){}); });
+    }).catch(function(){}); });
+  }
 })();
 </script>
 </body>

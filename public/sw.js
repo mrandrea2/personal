@@ -1,5 +1,5 @@
 // Service worker: l'app si apre anche offline. Il coach richiede comunque la rete.
-const CACHE = 'coach-v7';
+const CACHE = 'coach-v8';
 const ASSETS = ['/', '/index.html', '/manifest.json', '/img/andrea-sofia.jpg', '/img/sofia.jpg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {
