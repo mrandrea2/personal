@@ -26,8 +26,14 @@ export function analysis(days, k) {
   if (A.sleep != null) parts.push([20, clamp(20 + (A.sleep - 4) / 3 * 80 - (h.awake > 90 ? 10 : 0))]);
   const w = parts.reduce((a, p) => a + p[0], 0);
   A.score = Math.round(parts.reduce((a, p) => a + p[0] * p[1], 0) / w);
-  A.zone = A.score >= 75 ? 'push' : A.score >= 55 ? 'green' : A.score >= 40 ? 'yellow' : 'red';
-  if (A.zone === 'push' && ((A.sleep != null && A.sleep < 6) || h.awake > 90)) A.zone = 'green';
+  const sig = [];
+  if ((A.z != null && A.z < -1) || h.hrv / A.base7 < 0.85) sig.push('hrv');
+  if (A.rhrDelta != null && A.rhrDelta >= 4) sig.push('fc');
+  if ((A.sleep != null && A.sleep < 5.5) || h.awake > 120) sig.push('sonno');
+  if (A.baseState === 'sotto') sig.push('base');
+  const nb = sig.length;
+  A.zone = nb >= 3 || (nb === 2 && sig.includes('base') && sig.includes('hrv')) ? 'red' : nb === 2 ? 'yellow' : (A.score >= 75 && nb === 0 && h.hrv / A.base7 >= 0.95 && !(A.sleep != null && A.sleep < 6) && !(h.awake > 90)) ? 'push' : 'green';
+  const band = { push: [75, 100], green: [55, 74], yellow: [40, 54], red: [0, 39] }[A.zone]; A.score = Math.max(band[0], Math.min(band[1], A.score));
   return A;
 }
 export const ZLAB = { push: 'Verde +, puoi spingere', green: 'Verde', yellow: 'Giallo', red: 'Rosso' };

@@ -134,7 +134,7 @@ function addMetric(acc, name, units, points, seen) {
     const k = dayOf(pick(p, 'date', 'startDate', 'start', 'timestamp', 'time', 'day', 'endDate')); if (!k) continue;
     const v = num(pick(p, 'qty', 'Avg', 'avg', 'average', 'mean', 'value', 'quantity', 'sum', 'total', 'count')); if (isNaN(v)) continue;
     const d = acc.D(k);
-    if (f === 'hrv') d.hrv.push(v);
+    if (f === 'hrv') { d.hrv.push(v); const hh = hourOf(pick(p, 'date', 'startDate', 'start', 'timestamp')); if (hh < 9) (d.hrvN ||= []).push(v); }
     else if (f === 'rhr') d.rhr.push(v);
     else if (f === 'steps') acc.add(d.sums, 'steps', v);
     else if (f === 'kcal') acc.add(d.sums, 'kcal', units === 'kj' ? v / 4.184 : v);
@@ -223,7 +223,7 @@ function parseCSV(text, acc, seen) {
     }
     if (f === 'sleep') continue; // le fasi grezze del CSV sono già riassunte nelle "Sleep Session"
     const d = acc.D(k);
-    if (f === 'hrv') d.hrv.push(v); else if (f === 'rhr') d.rhr.push(v);
+    if (f === 'hrv') { d.hrv.push(v); if (romeHour(dt) < 9) (d.hrvN ||= []).push(v); } else if (f === 'rhr') d.rhr.push(v);
     else acc.add(d.sums, f, f === 'kcal' && unit === 'kJ' ? v / 4.184 : v);
   }
   for (const [t, w] of Object.entries(wk)) acc.D(w.k).wk.push((WKIT[w.n] || w.n) + (dur[t] ? ' ' + Math.round(dur[t] / 60) + "'" : ''));
@@ -238,7 +238,8 @@ function finish(acc) {
   const avg = l => l.reduce((a, b) => a + b, 0) / l.length;
   for (const [k, a] of Object.entries(acc.days)) {
     const h = {};
-    if (a.hrv.length) h.hrv = Math.round(avg(a.hrv) * 10) / 10;
+    const med = l => { const x = [...l].sort((p, q) => p - q), m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
+    if (a.hrv.length) h.hrv = Math.round(med(a.hrvN && a.hrvN.length ? a.hrvN : a.hrv) * 10) / 10;
     if (a.rhr.length) h.rhr = Math.round(avg(a.rhr));
     if (a.sums.steps != null) h.steps = Math.round(a.sums.steps);
     if (a.sums.kcal != null) h.kcal = Math.round(a.sums.kcal);
