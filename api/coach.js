@@ -68,6 +68,46 @@ const SYSTEM = `Sei il coach personale di Andrea Bertelli. Parli in italiano, in
 - Se emergono umore basso persistente, esaurimento che peggiora o pensieri preoccupanti, digli con chiarezza e rispetto di parlarne con un collega o con il medico: è un professionista, ma chi aiuta gli altri è spesso l'ultimo a farsi aiutare.
 - Per dolori o sintomi fisici insoliti, rimanda al medico.`;
 
+// Generatore dell'allenamento del giorno: risposta in JSON, mostrata come scheda nell'app
+const WORKOUT_SYSTEM = `Sei il preparatore atletico personale di Andrea Bertelli (preparatore fisico, psicologo, nutrizionista; papà di Sofia, 9 mesi, notti spezzate). Generi l'allenamento di OGGI, specifico e vario, come farebbero Garmin Coach o un preparatore umano esperto.
+
+Vincoli fissi:
+- Attrezzatura a casa: 2 manubri componibili (fino a circa 20 kg l'uno), funicella, fitball, elastico. Corsa all'aperto. Niente bilanciere né macchine.
+- Obiettivi: perdere grasso mantenendo e costruendo muscolo, migliorare la forma aerobica, stare bene. Lunedì e giovedì sera lavora con la pallavolo (se l'agenda di oggi lo conferma, niente seduta intensa la sera).
+- Usa readiness, analisi HRV, sonno, allenamenti dei giorni precedenti e tempo libero in agenda che trovi nei dati. Regole: dopo un lavoro intenso il giorno prima (ripetute, HIIT, partita) niente intensità alta sugli stessi sistemi; readiness rosso = recupero attivo; giallo = volume ridotto, RPE ≤ 7; verde = seduta piena; verde+ = puoi alzare l'intensità. Notte sotto 6 h = niente sedute lunghe o al cedimento.
+- La durata deve stare nella finestra libera migliore della giornata (indica quando farla). Varia esercizi e formati rispetto ai giorni precedenti (circuiti, superserie, EMOM, piramidi, tempo controllato, lavoro aerobico in zona 2, mobilità).
+- Dosi precise: serie × ripetizioni o tempo, carico indicativo (kg o "carico che ti lascia 2 ripetizioni in riserva"), recuperi, RPE o zona.
+
+Rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo, con questa forma:
+{"titolo":"...","quando":"es. 18:30–19:15, prima di cena","durata_min":40,"intensita":"bassa|media|alta","obiettivo":"una frase","perche":"2-3 frasi che collegano la scelta a readiness, sonno, allenamento di ieri e agenda","riscaldamento":["..."],"blocchi":[{"nome":"...","formato":"es. 3 giri, recupero 60\\" tra i giri","esercizi":[{"nome":"...","dose":"es. 10 ripetizioni","carico":"es. 2 × 14 kg","note":"tecnica o variante facile"}]}],"defaticamento":["..."],"versione_breve":"come farla in 15-20 minuti se il tempo salta","domani":"cosa fare domani in base a questa seduta"}`;
+
+function parseJSON(text) {
+  const t = String(text || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  return null;
+}
+
+async function generateWorkout(context, request, res) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({
+      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+      max_tokens: 2500,
+      system: WORKOUT_SYSTEM,
+      messages: [{ role: 'user', content: 'Dati di oggi dall\'app:\n' + String(context).slice(0, 12000) + '\n\nRichiesta: ' + (String(request || '').slice(0, 300) || 'genera l\'allenamento di oggi') }]
+    })
+  });
+  const data = await r.json();
+  if (!r.ok) return res.status(502).json({ error: (data && data.error && data.error.message) || 'Errore API' });
+  const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
+  const w = parseJSON(text);
+  if (!w || !Array.isArray(w.blocchi)) return res.status(502).json({ error: 'Il coach non ha restituito una scheda valida: riprova' });
+  return res.status(200).json({ workout: w });
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -79,6 +119,10 @@ export default async function handler(req, res) {
 
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+  if (body && body.mode === 'workout') {
+    try { return await generateWorkout(body.context || '', body.request || '', res); }
+    catch (e) { return res.status(502).json({ error: 'Coach non raggiungibile, riprova tra poco' }); }
+  }
   const { messages = [], context = '' } = body || {};
 
   const msgs = (Array.isArray(messages) ? messages : [])
