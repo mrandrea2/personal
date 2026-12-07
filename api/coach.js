@@ -81,11 +81,30 @@ Vincoli fissi:
 Rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo, con questa forma:
 {"titolo":"...","quando":"es. 18:30–19:15, prima di cena","durata_min":40,"intensita":"bassa|media|alta","obiettivo":"una frase","perche":"2-3 frasi che collegano la scelta a readiness, sonno, allenamento di ieri e agenda","riscaldamento":["..."],"blocchi":[{"nome":"...","formato":"es. 3 giri, recupero 60\\" tra i giri","esercizi":[{"nome":"...","dose":"es. 10 ripetizioni","carico":"es. 2 × 14 kg","note":"tecnica o variante facile"}]}],"defaticamento":["..."],"versione_breve":"come farla in 15-20 minuti se il tempo salta","domani":"cosa fare domani in base a questa seduta"}`;
 
+// Ripara il JSON scritto dal modello: virgolette non chiuse dentro i testi (30" × 3), virgole finali, a capo
+function repairJSON(t) {
+  let out = '', inStr = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (!inStr) { if (c === '"') inStr = true; out += c; continue; }
+    if (c === '\\') { out += c + (t[i + 1] || ''); i++; continue; }
+    if (c === '\n' || c === '\r') { out += ' '; continue; }
+    if (c === '"') {
+      let j = i + 1; while (j < t.length && /\s/.test(t[j])) j++;
+      const nx = t[j];
+      if (nx === undefined || nx === ',' || nx === '}' || nx === ']' || nx === ':') { inStr = false; out += c; }
+      else out += '\\"';
+      continue;
+    }
+    out += c;
+  }
+  return out.replace(/,\s*([}\]])/g, '$1');
+}
 function parseJSON(text) {
-  const t = String(text || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
-  try { return JSON.parse(t); } catch {}
+  let t = String(text || '').replace(/```(?:json)?/gi, '').trim();
   const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  if (a >= 0 && b > a) t = t.slice(a, b + 1);
+  for (const x of [t, repairJSON(t.replace(/[“”]/g, '"'))]) { try { return JSON.parse(x); } catch {} }
   return null;
 }
 
@@ -116,14 +135,25 @@ async function generateWorkout(context, request, res) {
     body: JSON.stringify({
       model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
       max_tokens: 4000,
-      system: WORKOUT_SYSTEM.replace(/Rispondi SOLO con un oggetto JSON[\s\S]*$/, 'Compila lo strumento scheda_allenamento con la seduta.'),
+      system: WORKOUT_SYSTEM + '\n\nUsa lo strumento scheda_allenamento per consegnare la seduta. Se non puoi usarlo, rispondi solo con il JSON. Nei testi non usare mai il carattere " : scrivi i secondi come «30 sec».',
       tools: [WORKOUT_TOOL],
-      tool_choice: { type: 'tool', name: 'scheda_allenamento' },
+      tool_choice: { type: 'auto' },
       messages: [{ role: 'user', content: 'Dati di oggi dall\'app:\n' + String(context).slice(0, 12000) + '\n\nRichiesta: ' + (String(request || '').slice(0, 300) || 'genera l\'allenamento di oggi') }]
     })
   });
-  const data = await r.json();
-  if (!r.ok) return res.status(502).json({ error: (data && data.error && data.error.message) || 'Errore API' });
+  let data = await r.json();
+  if (!r.ok) {
+    // se il modello non accetta gli strumenti, riprova chiedendo solo il JSON
+    const r2 = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 4000,
+        system: WORKOUT_SYSTEM + '\n\nNei testi non usare mai il carattere " : scrivi i secondi come «30 sec».',
+        messages: [{ role: 'user', content: 'Dati di oggi dall\'app:\n' + String(context).slice(0, 12000) + '\n\nRichiesta: ' + (String(request || '').slice(0, 300) || 'genera l\'allenamento di oggi') }] })
+    });
+    data = await r2.json();
+    if (!r2.ok) return res.status(502).json({ error: (data && data.error && data.error.message) || 'Errore API' });
+  }
   const tool = (data.content || []).find(b => b.type === 'tool_use');
   let w = tool && tool.input;
   if (!w) w = parseJSON((data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n'));
