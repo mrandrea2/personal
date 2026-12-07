@@ -89,22 +89,47 @@ function parseJSON(text) {
   return null;
 }
 
+const WORKOUT_TOOL = {
+  name: 'scheda_allenamento',
+  description: 'Registra la seduta di allenamento di oggi per Andrea.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      titolo: { type: 'string' }, quando: { type: 'string' }, durata_min: { type: 'integer' },
+      intensita: { type: 'string', enum: ['bassa', 'media', 'alta'] }, obiettivo: { type: 'string' }, perche: { type: 'string' },
+      riscaldamento: { type: 'array', items: { type: 'string' } },
+      blocchi: { type: 'array', items: { type: 'object', properties: {
+        nome: { type: 'string' }, formato: { type: 'string' },
+        esercizi: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, dose: { type: 'string' }, carico: { type: 'string' }, note: { type: 'string' } }, required: ['nome', 'dose'] } }
+      }, required: ['nome', 'esercizi'] } },
+      defaticamento: { type: 'array', items: { type: 'string' } },
+      versione_breve: { type: 'string' }, domani: { type: 'string' }
+    },
+    required: ['titolo', 'durata_min', 'intensita', 'perche', 'riscaldamento', 'blocchi', 'defaticamento']
+  }
+};
+
 async function generateWorkout(context, request, res) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({
       model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
-      max_tokens: 2500,
-      system: WORKOUT_SYSTEM,
+      max_tokens: 4000,
+      system: WORKOUT_SYSTEM.replace(/Rispondi SOLO con un oggetto JSON[\s\S]*$/, 'Compila lo strumento scheda_allenamento con la seduta.'),
+      tools: [WORKOUT_TOOL],
+      tool_choice: { type: 'tool', name: 'scheda_allenamento' },
       messages: [{ role: 'user', content: 'Dati di oggi dall\'app:\n' + String(context).slice(0, 12000) + '\n\nRichiesta: ' + (String(request || '').slice(0, 300) || 'genera l\'allenamento di oggi') }]
     })
   });
   const data = await r.json();
   if (!r.ok) return res.status(502).json({ error: (data && data.error && data.error.message) || 'Errore API' });
-  const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
-  const w = parseJSON(text);
-  if (!w || !Array.isArray(w.blocchi)) return res.status(502).json({ error: 'Il coach non ha restituito una scheda valida: riprova' });
+  const tool = (data.content || []).find(b => b.type === 'tool_use');
+  let w = tool && tool.input;
+  if (!w) w = parseJSON((data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n'));
+  if (!w || !Array.isArray(w.blocchi) || !w.blocchi.length) {
+    return res.status(502).json({ error: 'Il coach non ha restituito una scheda valida' + (data.stop_reason === 'max_tokens' ? ' (risposta troppo lunga)' : '') + ': riprova' });
+  }
   return res.status(200).json({ workout: w });
 }
 
