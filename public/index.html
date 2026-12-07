@@ -864,6 +864,13 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       (p.rest?'':'<div class="meta">'+(p.dur?'<span>'+esc(p.dur)+'</span>':'')+(p.walk||p.walkish?'':'<span>'+esc(meta)+'</span>')+'</div>')+
       '<ul>'+p.ex.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul>'+
       (p.minima?'<button class="btn light" data-act="full">Mi sento meglio: sessione completa</button>':(p.rest||p.walk?'':'<div class="small" style="opacity:.9">Giornata no? 2 giri di goblet squat 10, piegamenti 8, rematore 10 per lato. Conta.</div>'));
+    // allenamento generato dal coach (specifico per readiness, sonno, allenamenti recenti e agenda)
+    var isTodayView = key(current)===key(t);
+    if(e.gen && e.gen.w){ renderGen(tr, e.gen.w); }
+    else if(isTodayView){
+      tr.insertAdjacentHTML("beforeend", '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" data-act="gen">'+(genBusy?"Il coach sta preparando la seduta…":"Crea l\'allenamento di oggi su misura")+'</button></div>'+(genErr?'<div class="small">'+esc(genErr)+'</div>':''));
+      if(!genBusy && !genErr && !genTried[key(t)] && new Date().getHours()>=5){ genTried[key(t)]=1; setTimeout(function(){ genWorkout(""); },300); }
+    }
 
     var nc=nowCard(e,plan(current)), nel=document.getElementById("now");
     nel.classList.toggle("hidden",!nc);
@@ -1132,6 +1139,56 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     catch(e){ if(m) m.textContent="Offline: riprova."; }
   }
 
+  // ---------- ALLENAMENTO GENERATO ----------
+  var genBusy=false, genErr="", genTried={};
+  function freeWindows(k){
+    var ev=evsOn(k).filter(function(x){ return !x.allDay && !x.free; }).map(function(x){ return [+x.start.slice(11,13)*60+ +x.start.slice(14,16), x.end.slice(0,10)>k?1440:+x.end.slice(11,13)*60+ +x.end.slice(14,16)]; }).sort(function(a,b){return a[0]-b[0];});
+    var nowM = k===key(today()) ? new Date().getHours()*60+new Date().getMinutes() : 0, cur=Math.max(6*60+30, nowM), out=[], END=22*60;
+    ev.forEach(function(x){ if(x[0]-cur>=30 && cur<END) out.push([cur,Math.min(x[0],END)]); cur=Math.max(cur,x[1]); });
+    if(END-cur>=30) out.push([cur,END]);
+    var f=function(m){ return pad(Math.floor(m/60))+":"+pad(m%60); };
+    return out.map(function(w){ return f(w[0])+"–"+f(w[1])+" ("+(w[1]-w[0])+"')"; });
+  }
+  function genContext(){
+    var t=today(), lines=[context()];
+    if(cal && cal.calendars) lines.push("Finestre libere di oggi in agenda (06:30–22:00): "+(freeWindows(key(t)).join(", ")||"nessuna finestra di almeno 30'")+".");
+    else lines.push("Agenda non collegata: considera la sera dopo le 20:30 o la pausa pranzo.");
+    var hist=[]; for(var i=1;i<=7;i++){ var d=addDays(t,-i), x=entries[key(d)]; if(!x) continue; var bits=[];
+      if(x.gen&&x.gen.w) bits.push("seduta generata: "+x.gen.w.titolo+" ("+(x.gen.w.intensita||"")+")"+(x.c&&x.c.allen?" FATTA":" non segnata come fatta"));
+      else if(x.c&&x.c.allen) bits.push("fatta: "+(SHORT[x.sess]||x.sess||"allenamento"));
+      if(x.h&&x.h.wk) bits.push("registrati dall'orologio: "+x.h.wk.join(", "));
+      if(x.note) bits.push("nota: "+x.note);
+      if(bits.length) hist.push(GIORNI[d.getDay()]+" "+d.getDate()+": "+bits.join("; ")); }
+    lines.push("Storico allenamenti 7 giorni: "+(hist.join(" | ")||"nessun dato")+".");
+    var tn=(entries[key(t)]||{}).note; if(tn) lines.push("Nota di oggi scritta da Andrea: "+tn);
+    return lines.join("\n");
+  }
+  async function genWorkout(req){
+    if(genBusy) return; genBusy=true; genErr=""; renderOggi();
+    try{
+      var r=await fetch("/api/coach",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mode:"workout",context:genContext(),request:req})});
+      var d=await r.json().catch(function(){return {};});
+      if(!r.ok||!d.workout) genErr=d.error||"Non sono riuscito a creare la seduta: riprova.";
+      else { var e=entry(key(today())); e.gen={w:d.workout,at:Date.now()}; save(); }
+    }catch(x){ genErr="Offline: riprova quando hai rete."; }
+    genBusy=false; renderOggi();
+  }
+  function renderGen(tr,w){
+    var li=function(a){ return (a||[]).map(function(x){return '<li>'+esc(x)+'</li>';}).join(""); };
+    tr.className="card train"+(w.intensita==="bassa"?" rest":"");
+    tr.innerHTML='<div class="label">Allenamento di oggi · creato dal coach</div><h2>'+esc(w.titolo||"Seduta")+'</h2>'+
+      '<div class="meta">'+(w.durata_min?'<span>'+esc(w.durata_min)+' min</span>':'')+(w.intensita?'<span>intensità '+esc(w.intensita)+'</span>':'')+(w.quando?'<span>'+esc(w.quando)+'</span>':'')+'</div>'+
+      (w.perche?'<div class="small" style="opacity:.95">'+esc(w.perche)+'</div>':'')+
+      (w.riscaldamento&&w.riscaldamento.length?'<div class="label" style="margin-top:4px">Riscaldamento</div><ul>'+li(w.riscaldamento)+'</ul>':'')+
+      (w.blocchi||[]).map(function(b){ return '<div class="label" style="margin-top:6px">'+esc(b.nome||"Blocco")+(b.formato?' · '+esc(b.formato):'')+'</div><ul>'+(b.esercizi||[]).map(function(x){
+        return '<li><span><b>'+esc(x.nome||"")+'</b>'+(x.dose?' — '+esc(x.dose):'')+(x.carico?' · '+esc(x.carico):'')+(x.note?'<br><span style="font-weight:400;opacity:.85;font-size:15px">'+esc(x.note)+'</span>':'')+'</span></li>'; }).join("")+'</ul>'; }).join("")+
+      (w.defaticamento&&w.defaticamento.length?'<div class="label" style="margin-top:6px">Defaticamento</div><ul>'+li(w.defaticamento)+'</ul>':'')+
+      (w.versione_breve?'<div class="small" style="opacity:.9"><b>Se il tempo salta:</b> '+esc(w.versione_breve)+'</div>':'')+
+      (w.domani?'<div class="small" style="opacity:.9"><b>Domani:</b> '+esc(w.domani)+'</div>':'')+
+      (key(current)===key(today())?'<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn light" data-act="gen-short">Più corta</button><button class="btn light" data-act="gen-hard">Più intensa</button><button class="btn light" data-act="gen-easy">Più leggera</button><button class="btn light" data-act="gen-new">Altra seduta</button></div>'+
+        '<div class="field"><label for="gennote">Dimmi qualcosa (es. «ho 25 minuti», «mi fa male il ginocchio», «ieri ho fatto ripetute»)</label><div class="addrow"><input id="gennote" placeholder="Scrivi e rigenera"><button class="btn dark" data-act="gen-note">Rigenera</button></div></div>'+(genBusy?'<div class="small">Il coach sta preparando la seduta…</div>':'')+(genErr?'<div class="small">'+esc(genErr)+'</div>':''):'');
+  }
+
   // ---------- COACH ----------
   function context(){
     var t=today(), k=key(t), e=entries[k]||{c:{}}, p=plan(t), it=items(t), lines=[];
@@ -1219,6 +1276,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); syncCal(true); renderOggi(); } }
     else if(act==="done-allen"){ e.c.allen=true; e.sess=plan(current).id; save(); renderOggi(); }
     else if(act==="full"){ e.full=true; save(); renderOggi(); }
+    else if(act==="gen"||act==="gen-new"){ genWorkout(act==="gen-new"?"proponi una seduta diversa da quella appena generata":""); }
+    else if(act==="gen-short"){ genWorkout("stessa logica ma più corta: massimo 20-25 minuti"); }
+    else if(act==="gen-hard"){ genWorkout("rendila più intensa, se readiness e recupero lo permettono; altrimenti spiega perché no"); }
+    else if(act==="gen-easy"){ genWorkout("rendila più leggera e rigenerante"); }
+    else if(act==="gen-note"){ var nt=(document.getElementById("gennote").value||"").trim(); if(nt){ e.note=((e.note?e.note+" · ":"")+nt).slice(0,500); save(); } genWorkout(nt||""); }
     else if(act==="notifon"){ enableNotif(); }
     else if(act==="notiftest"){ testNotif(); }
     else if(act==="talk-hrv"){ setTimeout(function(){ send("Analizza il mio HRV, il sonno e il carico degli ultimi giorni come farebbe un coach (Garmin/HRV4Training) e dimmi esattamente come allenarmi oggi e nei prossimi 3 giorni."); },50); }
