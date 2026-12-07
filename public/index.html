@@ -505,7 +505,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     for(var j=0;j<7;j++){ var dj=addDays(mon,j); if(dj>=t && dayLoad(key(dj)).volley) calVolley=true; }
     for(var i2=0;i2<7;i2++){
       var d=addDays(mon,i2), k=key(d), e=entries[k]||{}, L=dayLoad(k);
-      var volley = calVolley ? L.volley : (d.getDay()===1||d.getDay()===4);
+      var volley = (cal && cal.calendars) ? L.volley : (d.getDay()===1||d.getDay()===4);
       info[k]={busy:L.busy, eve:L.eve, volley:volley};
       var isDone = e.c && e.c.allen;
       if(d<t || (k===key(t) && isDone)){ map[k] = e.sess || (isDone ? fixedId(d) : (volley?"VOLLEY":"WALK")); if(isDone && SESS[map[k]] && !SESS[map[k]].walk && !SESS[map[k]].rest) done[map[k]]=1; }
@@ -915,11 +915,17 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     } else adv.classList.add("hidden");
     var wc=document.getElementById("weekcard");
     if(cal && cal.calendars && key(current)===key(t)){
-      var W=weekPlan(), rows="";
-      for(var wi2=0;wi2<7;wi2++){ var dw=addDays(W.mon,wi2), kw=key(dw), id=W.days[kw], I=W.info[kw], ew=entries[kw]||{}, past=dw<t, isToday=kw===key(t), moved=id!==fixedId(dw) && dw>=FIRST && SESS[id] && !SESS[id].walk && !SESS[id].rest;
-        rows+='<div class="ev'+(past?' past':'')+(isToday?' nowev':'')+'"><time>'+cap(GIORNI[dw.getDay()]).slice(0,3)+' '+dw.getDate()+'</time><div><b>'+esc(SHORT[id]||id)+(ew.c&&ew.c.allen?' ✓':'')+'</b><span class="s">'+(I.busy?Math.round(I.busy*10)/10+' h di impegni':'agenda libera')+(moved&&!past?' · spostata in base all\'agenda':'')+'</span></div></div>'; }
-      wc.innerHTML='<div class="label">La tua settimana</div><h2>Piano flessibile</h2><div class="small muted">Le 4 sedute vanno nei giorni con meno impegni in agenda, evitando le serate di pallavolo. Si aggiorna da solo quando cambia il calendario o quando spunti una seduta.</div><div class="agenda">'+rows+'</div>'+
-        (W.skipped.length?'<div class="small" style="color:var(--gold)">Settimana piena: non c\'è spazio per '+W.skipped.map(function(x){return SHORT[x];}).join(", ")+'. Va bene così: conta la costanza.</div>':'');
+      var W=weekPlan(), rows="", LBL={A:"Forza · total body A",B:"Forza · total body B",A2:"Forza + funicella",RUN:"Corsa facile",WALK:"Riposo attivo",VOLLEY:"Riposo · pallavolo"};
+      var rdyT=readiness(t), lvT=rdyT?rdyT.lvl:"none";
+      for(var wi2=0;wi2<7;wi2++){ var dw=addDays(W.mon,wi2), kw=key(dw), id=W.days[kw], ew=entries[kw]||{}, past=dw<t, isToday=kw===key(t), done=ew.c&&ew.c.allen;
+        var lab = (ew.gen&&ew.gen.w&&(isToday||done)) ? ew.gen.w.titolo : LBL[id]||id, sub;
+        if(isToday && !ew.gen && lvT==="red" && SESS[id] && !SESS[id].walk && !SESS[id].rest){ lab="Recupero attivo"; }
+        if(past) sub = done ? "fatto ✓" : (id==="WALK"||id==="VOLLEY" ? "riposo" : "saltato");
+        else if(isToday) sub = done ? "fatto ✓" : (ew.gen ? "seduta creata dal coach" : (lvT==="none" ? "in attesa dei dati di stanotte" : "adattato alla readiness di oggi"));
+        else sub = "previsto · si adatta al recupero di quel giorno";
+        rows+='<div class="ev'+(past?' past':'')+(isToday?' nowev':'')+'"><time>'+cap(GIORNI[dw.getDay()]).slice(0,3)+' '+dw.getDate()+'</time><div><b>'+esc(lab)+'</b><span class="s">'+sub+'</span></div></div>'; }
+      wc.innerHTML='<div class="label">Calendario allenamenti</div><h2>La tua settimana</h2><div class="agenda">'+rows+'</div>'+
+        (W.skipped.length?'<div class="small" style="color:var(--gold)">Settimana piena: '+W.skipped.map(function(x){return LBL[x];}).join(", ")+' non entra. Va bene così: conta la costanza.</div>':'');
       wc.classList.remove("hidden");
     } else wc.classList.add("hidden");
     var ad=document.getElementById("adapt"), msg="";
