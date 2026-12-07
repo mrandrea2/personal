@@ -483,16 +483,16 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     B:{id:"B",title:"Sessione B", dur:"20–25 min", ex:B, check:"Sessione B fatta"},
     A2:{id:"A2",title:"Sessione A + funicella", dur:"30 min", ex:A.concat(["Funicella 6 × 30\""]), check:"Sessione A fatta"},
     RUN:{id:"RUN",title:"Corsa facile + core", dur:"30–40 min", ex:["Corsa a ritmo di conversazione","2 giri: dead bug 8 per lato, plank 30–45\""], check:"Corsa fatta"},
-    VOLLEY:{id:"VOLLEY",title:"Serata di pallavolo", ex:["Niente allenamento personale","Spuntino 60–90' prima: banana + yogurt greco"], rest:true},
+    VOLLEY:{id:"VOLLEY",title:"Stasera alleni la pallavolo", ex:["Riposo dal tuo allenamento: in palestra sei in piedi e attivo","Spuntino 60–90' prima: banana + yogurt greco"], rest:true},
     WALK:{id:"WALK",title:"Riposo attivo", dur:"20–30 min", ex:["Camminata a passo svelto, anche con Sofia"], check:"Camminata fatta", walk:true}
   };
-  var SHORT={A:"Sessione A",B:"Sessione B",A2:"A + funicella",RUN:"Corsa",VOLLEY:"Pallavolo",WALK:"Riposo attivo"};
+  var SHORT={A:"Sessione A",B:"Sessione B",A2:"A + funicella",RUN:"Corsa",VOLLEY:"Riposo (alleni la pallavolo)",WALK:"Riposo attivo"};
   function fixedId(d){ var g=d.getDay(); return g===2?"A":g===3?"B":g===6?"A2":g===0?"RUN":(g===1||g===4)?"VOLLEY":"WALK"; }
   var VOLLEY_RX=/pallavolo|volley|arena|allenamento squadra|\bb2\b|\ba3\b|u19/i;
   function dayLoad(k){
     var l=evsOn(k).filter(function(e){ return !e.allDay && !e.free; }), busy=0, eve=0, volley=false;
     l.forEach(function(e){ var a=+e.start.slice(11,13)*60+ +e.start.slice(14,16), b=e.end.slice(0,10)>k?24*60:+e.end.slice(11,13)*60+ +e.end.slice(14,16), m=Math.max(0,b-a);
-      busy+=m; if(b>17*60) eve+=Math.max(0,b-Math.max(a,17*60)); if(VOLLEY_RX.test(e.title||"") && b>16*60) volley=true; });
+      busy+=m; if(b>17*60) eve+=Math.max(0,b-Math.max(a,17*60)); if(evKind(e)==="volley" && b>16*60) volley=true; });
     return {busy:busy/60, eve:eve/60, volley:volley, n:l.length};
   }
   var wpCache={stamp:"",map:null};
@@ -513,11 +513,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var remaining=["A","B","A2","RUN"].filter(function(s){ return !done[s]; });
     var rdy=readiness(t), lvl=rdy?rdy.lvl:"none", nowH=new Date().getHours();
     var cands=[]; for(var i3=0;i3<7;i3++){ var d3=addDays(mon,i3), k3=key(d3);
-      if(map[k3]) continue; if(info[k3].volley){ map[k3]="VOLLEY"; continue; }
+      if(map[k3]) continue;
       if(k3===key(t) && nowH>=21){ map[k3]="WALK"; continue; }
       cands.push(d3); }
     var pairs=[]; remaining.forEach(function(sx){ cands.forEach(function(d4){ var k4=key(d4), I=info[k4], wk=d4.getDay()===0||d4.getDay()===6;
-      var sc=10-Math.min(I.busy,10)-(I.eve>1.5?3:0)+(sx==="RUN"&&wk?2.5:0)+(sx==="A2"&&wk?1:0);
+      var sc=10-Math.min(I.busy,10)-(I.eve>1.5?3:0)-(I.volley?2:0)+(sx==="RUN"&&wk?2.5:0)+(sx==="A2"&&wk?1:0);
       if(k4===key(t)){ if(lvl==="red") sc-=12; else if(lvl==="yellow") sc-=2; if(nowH>=17) sc-=1; }
       sc += (fixedId(d4)===sx ? 0.6 : 0); // a parità di agenda resta il giorno abituale
       pairs.push({s:sx,k:k4,d:d4,sc:sc}); }); });
@@ -525,7 +525,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var usedS={}, usedK={};
     function clash(sx,d5){ if(sx!=="A"&&sx!=="A2") return false; var other=sx==="A"?"A2":"A"; return [-1,1].some(function(o){ return map[key(addDays(d5,o))]===other; }); }
     pairs.forEach(function(pq){ if(usedS[pq.s]||usedK[pq.k]||clash(pq.s,pq.d)) return; map[pq.k]=pq.s; usedS[pq.s]=1; usedK[pq.k]=1; });
-    cands.forEach(function(d6){ if(!map[key(d6)]) map[key(d6)]="WALK"; });
+    cands.forEach(function(d6){ if(!map[key(d6)]) map[key(d6)]= info[key(d6)].volley ? "VOLLEY" : "WALK"; });
     var skipped=remaining.filter(function(sx){ return !usedS[sx]; });
     wpCache={stamp:stamp,map:{days:map,info:info,skipped:skipped,mon:mon}};
     return wpCache.map;
@@ -915,7 +915,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     } else adv.classList.add("hidden");
     var wc=document.getElementById("weekcard");
     if(cal && cal.calendars && key(current)===key(t)){
-      var W=weekPlan(), rows="", LBL={A:"Forza · total body A",B:"Forza · total body B",A2:"Forza + funicella",RUN:"Corsa facile",WALK:"Riposo attivo",VOLLEY:"Riposo · pallavolo"};
+      var W=weekPlan(), rows="", LBL={A:"Forza · total body A",B:"Forza · total body B",A2:"Forza + funicella",RUN:"Corsa facile",WALK:"Riposo attivo",VOLLEY:"Riposo · stasera alleni la pallavolo"};
       var rdyT=readiness(t), lvT=rdyT?rdyT.lvl:"none";
       for(var wi2=0;wi2<7;wi2++){ var dw=addDays(W.mon,wi2), kw=key(dw), id=W.days[kw], ew=entries[kw]||{}, past=dw<t, isToday=kw===key(t), done=ew.c&&ew.c.allen;
         var lab = (ew.gen&&ew.gen.w&&(isToday||done)) ? ew.gen.w.titolo : LBL[id]||id, sub;
@@ -1060,14 +1060,30 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     }catch(e){}
     calBusy=false; render();
   }
-  function evsOn(k){ return cal&&cal.events ? cal.events.filter(function(e){ return evDay(e.start)===k || (e.allDay && evDay(e.start)<=k && evDay(e.end)>k); }) : []; }
-  function evLine(e){ return (e.allDay?"tutto il giorno":hhmm(e.start)+"–"+hhmm(e.end))+" "+e.title+(e.loc?" ("+e.loc+")":""); }
+  function evsAll(k){ return cal&&cal.events ? cal.events.filter(function(e){ return evDay(e.start)===k || (e.allDay && evDay(e.start)<=k && evDay(e.end)>k); }) : []; }
+  // Come leggere l'agenda di Andrea: sono solo impegni di lavoro; gli eventi con il nome di un collega del tennis non lo riguardano;
+  // "Andrea" = lui al tennis; Jessica = lei impegnata, lui a casa con Sofia; pallavolo = lui allena la squadra (lavoro, non allenamento personale)
+  var COLLEGHI=/\b(giacomo|bogoni|silvia|boscaini|matteo|sottini|patrizia|critelli|tirocinant)/i;
+  var LAVORO_RX=/scuola|liceo|galilei|collegio|consiglio|classe|lezion|riunion|dipartiment|colloqu|ricevimento|scrutin|pallavolo|volley|arena|partita|squadra|\ba3\b|\bb2\b|u19|cts|tennis|scaligero|circolo|presenz|preparazion|test/i;
+  function evKind(e){
+    var t=String(e.title||"")+" "+String(e.cal||"");
+    if(/jessica/i.test(t)) return "sofia";
+    if(/andrea/i.test(e.title||"")) return /pallavolo|volley|arena/i.test(t)?"volley":"lavoro";
+    if(COLLEGHI.test(e.title||"")) return "collega";
+    if(/pallavolo|volley|arena|\ba3\b|\bb2\b|u19/i.test(t)) return "volley";
+    if(LAVORO_RX.test(t)) return "lavoro";
+    if(/^\s*[A-ZÀ-Ý][a-zà-ÿ]+(\s+[A-ZÀ-Ý][a-zà-ÿ]+)?\s*$/.test(e.title||"")) return "collega"; // solo un nome proprio: un collega
+    return "altro";
+  }
+  var KIND_LBL={lavoro:"lavoro",volley:"alleni la pallavolo",sofia:"Jessica impegnata: tu con Sofia",altro:"impegno"};
+  function evsOn(k){ return evsAll(k).filter(function(e){ return evKind(e)!=="collega"; }); }
+  function evLine(e){ return (e.allDay?"tutto il giorno":hhmm(e.start)+"–"+hhmm(e.end))+" "+e.title+" ["+(KIND_LBL[evKind(e)]||"impegno")+"]"; }
   function renderAgendaList(k,label){
     var l=evsOn(k), now=new Date(), nk=key(today()), nm=pad(now.getHours())+":"+pad(now.getMinutes());
     if(!l.length) return '<div class="dayh">'+label+'</div><div class="small muted">Niente in agenda.</div>';
     return '<div class="dayh">'+label+'</div>'+l.map(function(e){
       var past = k===nk && !e.allDay && hhmm(e.end)<=nm && evDay(e.end)===k, cur = k===nk && !e.allDay && hhmm(e.start)<=nm && (hhmm(e.end)>nm || evDay(e.end)>k);
-      return '<div class="ev'+(past?' past':'')+(cur?' nowev':'')+'"><time>'+(e.allDay?"Giorno":hhmm(e.start))+'</time><div><b>'+esc(e.title)+'</b><span class="s">'+(e.allDay?"Tutto il giorno":hhmm(e.start)+"–"+hhmm(e.end))+(e.loc?" · "+esc(e.loc):"")+'</span></div></div>';
+      return '<div class="ev'+(past?' past':'')+(cur?' nowev':'')+'"><time>'+(e.allDay?"Giorno":hhmm(e.start))+'</time><div><b>'+esc(e.title)+'</b><span class="s">'+(e.allDay?"Tutto il giorno":hhmm(e.start)+"–"+hhmm(e.end))+" · "+esc(KIND_LBL[evKind(e)]||"impegno")+(e.loc?" · "+esc(e.loc):"")+'</span></div></div>';
     }).join("");
   }
   function renderMente(){
