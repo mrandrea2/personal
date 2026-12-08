@@ -254,6 +254,64 @@ function finish(acc) {
   return out;
 }
 
+// ---- Comando Rapido di iPhone (gratuito): un dizionario semplice inviato ogni mattina ----
+// { fonte:"comando-rapido", data:"2026-12-09", hrv_mattino, hrv_notte:[…] o "42\n45", fc_riposo, fc_sonno, resp,
+//   sonno_ore | sonno_min, profondo_min, rem_min, sveglio_min, inizio_sonno, fine_sonno, passi, kcal, esercizio_min,
+//   allenamenti:[{tipo, data, durata_min, km, fc_media}] }  — numeri anche come testo con la virgola ("45,3 ms")
+const SC_KEYS = ['hrv_mattino', 'hrv_notte', 'fc_riposo', 'fc_sonno', 'sonno_ore', 'sonno_min'];
+const isShortcut = b => b && typeof b === 'object' && !Array.isArray(b) && (/comando|shortcut/i.test(String(b.fonte || b.source || '')) || SC_KEYS.some(k => b[k] != null));
+const nums = v => {
+  if (v == null || v === '') return [];
+  if (typeof v === 'number') return isFinite(v) ? [v] : [];
+  if (Array.isArray(v)) return v.flatMap(nums);
+  if (typeof v === 'object') return nums(v.value ?? v.qty ?? v.valore);
+  // durate scritte dal Comando Rapido: «1 h 20 min», «1 ora e 5 minuti», «45 min» → minuti
+  if (typeof v === 'string' && /\d\s*(h|ora|ore|hr|min)/i.test(v) && !/\n/.test(v)) {
+    const hh = v.match(/(\d+(?:[.,]\d+)?)\s*(?:h|ora|ore|hr)/i), mm = v.match(/(\d+(?:[.,]\d+)?)\s*min/i);
+    if (hh || mm) return [(hh ? parseFloat(hh[1].replace(',', '.')) * 60 : 0) + (mm ? parseFloat(mm[1].replace(',', '.')) : 0)];
+  }
+  return String(v).split(/[\n;|]+|,\s+/).map(x => { x = x.trim(); if (/^\d{1,3}([.,]\d{3})+$/.test(x)) x = x.replace(/[.,]/g, ''); return parseFloat(x.replace(',', '.').replace(/[^\d.\-]/g, '')); }).filter(x => isFinite(x));
+};
+const one = v => { const l = nums(v); return l.length ? l.reduce((a, b) => a + b, 0) / l.length : null; };
+const median = l => { const x = [...l].sort((a, b) => a - b), m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
+const r1 = x => Math.round(x * 10) / 10;
+const hhmm = s => { const m = String(s || '').match(/(\d{1,2})[:.](\d{2})/); return m ? m[1].padStart(2, '0') + ':' + m[2] : null; };
+function parseShortcut(b, seen) {
+  const today = romeNow().key;
+  const k = dayOf(b.data || b.date) || today;
+  const out = {}, h = {};
+  const hn = nums(b.hrv_notte).filter(x => x > 5 && x < 300); if (hn.length) { h.hrv = r1(median(hn)); seen.hrv_notte = hn.length; }
+  const am = one(b.hrv_mattino); if (am != null && am > 5 && am < 300) { h.hrvAM = r1(am); seen.hrv_mattino = 1; }
+  const rhr = one(b.fc_riposo); if (rhr != null && rhr > 25 && rhr < 120) { h.rhr = Math.round(rhr); seen.fc_riposo = 1; }
+  const hs = one(b.fc_sonno); if (hs != null && hs > 25 && hs < 120) { h.hrSleep = Math.round(hs); seen.fc_sonno = 1; }
+  const rs = one(b.resp); if (rs != null && rs > 4 && rs < 40) { h.resp = r1(rs); seen.resp = 1; }
+  let sl = typeof b.sonno_ore === 'string' && /min|ora|ore|h\b/i.test(b.sonno_ore) ? one(b.sonno_ore) / 60 : one(b.sonno_ore); if (sl == null && b.sonno_min != null) { const m = one(b.sonno_min); if (m != null) sl = m / 60; }
+  if (sl != null && sl > 1000) sl = sl / 3600; else if (sl != null && sl > 24) sl = sl / 60; // secondi o minuti
+  if (sl != null && sl > 0 && sl <= 16) { h.sleep = r1(sl); seen.sonno = 1; }
+  for (const [f, src] of [['deep', 'profondo_min'], ['rem', 'rem_min'], ['awake', 'sveglio_min']]) { let v = one(b[src]); if (v != null && v > 900) v = v / 60; if (v != null && v >= 0 && v < 900) h[f] = Math.round(v); }
+  const s0 = hhmm(b.inizio_sonno), s1 = hhmm(b.fine_sonno); if (s0) h.sleepStart = s0; if (s1) h.sleepEnd = s1;
+  const st = one(b.passi), kc = one(b.kcal); let ex = one(b.esercizio_min); if (ex != null && ex > 1440) ex = ex / 60;
+  if (Object.keys(h).length) out[k] = h;
+  // passi, calorie ed esercizio inviati al mattino sono quelli di ieri
+  const y = dayOf(b.data_attivita) || shiftDay(k, -1);
+  const yd = {}; if (st != null) yd.steps = Math.round(st); if (kc != null) yd.kcal = Math.round(kc); if (ex != null) yd.ex = Math.round(ex);
+  if (Object.keys(yd).length) out[y] = { ...(out[y] || {}), ...yd };
+  const wl = Array.isArray(b.allenamenti) ? b.allenamenti : [];
+  for (const w of wl) {
+    if (!w || typeof w !== 'object') continue;
+    const wk = dayOf(w.data || w.date || w.inizio) || y;
+    const nm = String(w.tipo || w.name || 'Allenamento'), it = WKIT[nm] || nm;
+    const min = one(w.durata_min), km = one(w.km), hr = one(w.fc_media);
+    const d = (out[wk] ||= {});
+    (d.wk ||= []).push(it + (min ? ' ' + Math.round(min) + "'" : '') + (km ? ' ' + r1(km) + ' km' : '') + (hr ? ' FC ' + Math.round(hr) : ''));
+    if (/corsa|run/i.test(it) && km) (d.runs ||= []).push({ km: r1(km), min: min ? Math.round(min) : null, hr: hr ? Math.round(hr) : null, pace: min && km ? paceTxt(min / km) : null });
+    seen.allenamenti = (seen.allenamenti || 0) + 1;
+  }
+  return out;
+}
+const shiftDay = (k, n) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const paceTxt = m => { const s = Math.round(m * 60); return Math.floor(s / 60) + "'" + String(s % 60).padStart(2, '0') + '"'; };
+
 function aggregate(body) {
   const acc = newAcc(), seen = {};
   let format = 'sconosciuto';
@@ -262,6 +320,7 @@ function aggregate(body) {
     if (t.startsWith('{') || t.startsWith('[')) { try { body = JSON.parse(t); } catch { body = null; } }
     else if (parseCSV(t, acc, seen)) { format = 'CSV'; return { days: finish(acc), seen, format }; }
   }
+  if (isShortcut(body)) return { days: parseShortcut(body, seen), seen, format: 'Comando Rapido' };
   let struttura = null;
   if (body && typeof body === 'object') { format = 'JSON'; walkJSON(body, acc, seen); try { struttura = shape(body); struttura.__nomi = [...typeNames(body)].slice(0, 40); } catch {} }
   return { days: finish(acc), seen, format, struttura };
@@ -346,7 +405,7 @@ export default async function handler(req, res) {
       // notifica del mattino appena arriva l'HRV di oggi (una volta al giorno)
       try {
         const now = romeNow();
-        if (incoming[now.key] && incoming[now.key].hrv != null && now.hour >= 5 && now.hour < 12) {
+        if (incoming[now.key] && (incoming[now.key].hrv != null || incoming[now.key].hrvAM != null) && now.hour >= 5 && now.hour < 12) {
           const [nx] = await redis(conf, [['SET', `push:sent:${now.key}:mattino`, '1', 'NX', 'EX', '172800']]);
           if (nx.result === 'OK') {
             const ks = []; for (let i = 0; i < 62; i++) { const d = new Date(now.key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i); ks.push(d.toISOString().slice(0, 10)); }

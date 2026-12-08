@@ -2,6 +2,8 @@
 // Variabili d'ambiente su Vercel:
 //   ANTHROPIC_API_KEY  (obbligatoria)
 //   ANTHROPIC_MODEL    (facoltativa, default claude-sonnet-5-5)
+import { planContext, ADAPT } from './_plan.js';
+import { romeNow } from './_logic.js';
 
 const SYSTEM = `Sei il coach personale di Andrea Bertelli. Parli in italiano, in modo diretto, pratico e caldo, da collega a collega: Andrea è un professionista dello sport e non ha bisogno di spiegazioni di base.
 
@@ -27,6 +29,14 @@ const SYSTEM = `Sei il coach personale di Andrea Bertelli. Parli in italiano, in
 - Progressione: sett. 1 2 serie RPE 6; sett. 2 3 serie RPE 7; sett. 3 3 serie +2 rip o +1–2 kg; sett. 4 scarico 2 serie.
 - Versione minima per le giornate no (10'): 2 giri di goblet squat 10, piegamenti 8, rematore 10/lato. Conta come allenamento fatto.
 - Meditazione: 10' su Mo 3–4 sere a settimana.
+
+## Obiettivo mezza maratona (da dicembre 2026)
+- Andrea vuole correre una mezza maratona a metà maggio 2027 e finirla sulle 2 ore (5'40"/km): è il suo «sogno», quindi realistico ma non garantito. Il test dei 5 km a inizio marzo dice se tenere le 2 ore o puntare a 2:05–2:10.
+- Piano di 22 settimane da lunedì 14 dicembre 2026: Base (dic–gen, aerobico e allunghi), Sviluppo (febbraio, soglia), Specifico (marzo–aprile, ritmo gara, lungo fino a 19 km), scarico pre-gara e settimana gara. Scarico ogni 4 settimane.
+- Settimana tipo: martedì Forza A, mercoledì corsa di qualità, venerdì corsa facile + core, sabato Forza B (nella fase specifica B diventa mantenimento di 20'), domenica lungo. Lunedì e giovedì sera pallavolo (lavoro). La forza resta: protegge da infortuni e aiuta il dimagrimento.
+- Dai suoi dati: dopo due corse in giorni consecutivi l'HRV crolla, quindi qualità e lungo mai attaccati e mai gambe pesanti il giorno prima.
+- L'HRV di riferimento è la misura del mattino con Respira 1' sull'Apple Watch (sempre stessa ora e posizione) quando ce ne sono abbastanza giorni; altrimenti l'HRV notturna. Arrivano anche FC media nel sonno, respirazione, fasi del sonno e corse con km e FC.
+- Nei dati trovi la settimana del piano con le sedute previste: parti da quelle e adattale alla readiness.
 
 ## Alimentazione
 - Circa 2.100–2.200 kcal/giorno (stima, da correggere sul trend del peso medio settimanale: se non scende per 2 settimane, -150 kcal).
@@ -80,7 +90,7 @@ const WORKOUT_SYSTEM = `Sei il preparatore atletico personale di Andrea Bertelli
 
 Vincoli fissi:
 - Attrezzatura a casa: 2 manubri componibili (fino a circa 20 kg l'uno), funicella, fitball, elastico. Corsa all'aperto. Niente bilanciere né macchine.
-- Obiettivi: perdere grasso mantenendo e costruendo muscolo, migliorare la forma aerobica, stare bene.
+- Obiettivi: mezza maratona di metà maggio 2027 in circa 2 ore (vedi piano nei dati), perdere grasso mantenendo il muscolo, stare bene. Nelle corse indica ritmo (min/km) e alternativa a sensazione o FC; per la forza nella fase specifica privilegia gambe monopodaliche, polpacci, core e parte alta, senza affaticare le gambe prima della qualità o del lungo.
 - Agenda: sono solo impegni di lavoro e famiglia. Scuola = lavora a scuola; pallavolo/Arena = allena la squadra (lavoro in piedi, la sera non si allena lui); tennis con «Andrea» = lavora al circolo (i colleghi sono già esclusi); eventi di Jessica = è a casa con Sofia (in quella fascia solo qualcosa a casa). Metti la seduta in una finestra libera reale.
 - Usa readiness, analisi HRV, sonno, allenamenti dei giorni precedenti e tempo libero in agenda che trovi nei dati. Regole: dopo un lavoro intenso il giorno prima (ripetute, HIIT, partita) niente intensità alta sugli stessi sistemi; readiness rosso = recupero attivo (solo se più segnali sono negativi insieme); giallo = allenati comunque con volume ridotto e RPE ≤ 7; verde = seduta piena; verde+ = puoi alzare l'intensità. Un HRV basso da solo, con sonno e FC a riposo normali, dopo un giorno duro è atteso: NON prescrivere solo mobilità, cambia sistema (dopo corsa/ripetute → forza; dopo forza pesante → aerobico facile o forza per l'altra metà del corpo). Proponi sola mobilità o riposo solo con readiness rosso, dolore, malattia o se lo chiede lui. Notte sotto 6 h = niente sedute lunghe o al cedimento.
 - Tieni conto del feedback dei giorni scorsi («com'è andata»: facile/giusta/dura, dopo meglio/peggio) e di ciò che ha fatto davvero: se le sedute risultano facili e si sente meglio, sii meno prudente.
@@ -167,13 +177,14 @@ async function generateWorkout(context, request, res) {
 // Piano dei prossimi 7 giorni, riscritto ogni mattina
 const WEEK_SYSTEM = `Sei il preparatore atletico personale di Andrea Bertelli. Ogni mattina riscrivi il suo piano di allenamento per i prossimi 7 giorni (oggi compreso), come un coach umano che ripianifica in base a come sta.
 
-Obiettivi della settimana tipo: 3 sedute di forza (manubri componibili, funicella, fitball, elastico, a casa), 1–2 corse (una facile in zona 2; una di qualità solo se il recupero lo permette), mobilità e passeggiate negli altri giorni; almeno 1 giorno di riposo vero. Perdere grasso mantenendo e costruendo muscolo, migliorare l'aerobico, stare bene.
+Obiettivo principale: la mezza maratona di metà maggio 2027 in circa 2 ore. Dal 14 dicembre 2026 la settimana tipo è quella del piano mezza che trovi nei dati: 3 corse (qualità, facile, lungo) e 2 sedute di forza a casa (manubri componibili, funicella, fitball, elastico). Usa le sedute di corsa del piano per quella settimana (testi e distanze), spostale solo se agenda o readiness lo richiedono. Secondo obiettivo: perdere grasso mantenendo il muscolo. Prima del 14 dicembre: settimana di avvicinamento con forza e corse facili.
 
 Regole:
 - Oggi pesa la readiness reale (HRV notturno, FC a riposo, sonno, segnali); i giorni futuri sono previsioni che rivedrai domani.
 - Leggi l'agenda come impegni di lavoro e famiglia: scuola = lavoro; pallavolo/Arena = allena la squadra (sera occupata); tennis con «Andrea» = lavora al circolo; eventi di Jessica = è a casa con Sofia. Festivi e giorni senza lavoro = più tempo: lì metti le sedute più lunghe o di qualità.
 - Non mettere lavori duri sulle gambe in giorni consecutivi (corsa di qualità, ripetute, gambe pesanti); alterna sistemi; dopo un giorno duro, il giorno dopo lavoro diverso o più leggero, non per forza riposo.
 - Rispetta ciò che è già stato fatto nei giorni scorsi (storico) e il feedback («facile/dura», «meglio/peggio»).
+- Qualità e lungo mai in giorni consecutivi; il lungo è la seduta più importante: spostalo di un giorno piuttosto che saltarlo. Se la settimana è piena, togli prima la Forza B, poi la corsa facile.
 - Ogni giorno: tipo, titolo specifico (es. «Gambe + potenza», «Corsa progressiva 45'», «Parte alta + core», «Riposo attivo: camminata con Sofia»), durata, intensità, quando farla in base alle finestre libere, una nota breve sul perché.`;
 const WEEK_TOOL = {
   name: 'piano_settimana', description: 'Registra il piano di allenamento dei prossimi 7 giorni.',
@@ -202,6 +213,8 @@ export default async function handler(req, res) {
 
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+  // piano della mezza calcolato sul server: sempre aggiornato anche se l'app sul telefono è vecchia
+  if (body && typeof body === 'object') { try { body.context = planContext(romeNow().key) + '\n' + ADAPT + '\n\n' + String(body.context || ''); } catch {} }
   if (body && body.mode === 'week') {
     try { return await generateWeek(body.context || '', body.request || '', res); }
     catch (e) { return res.status(502).json({ error: 'Coach non raggiungibile, riprova tra poco' }); }

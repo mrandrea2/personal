@@ -23,3 +23,20 @@ I dati restano nel browser dell'iPhone (localStorage).
 1. Vercel → progetto → Storage → Create → Upstash Redis (piano gratuito) → collega al progetto e fai Redeploy.
 2. Health Auto Export → Automazioni → REST API: URL `https://<app>/api/health`, header `Authorization: Bearer <codice>`, formato JSON v2, aggregazione per giorno.
 3. Nell'app: card Readiness → «Sincronizzazione automatica» → incolla lo stesso codice.
+
+## Comando Rapido (gratuito, senza Health Auto Export)
+Ogni mattina un Comando Rapido di iPhone legge Apple Salute e fa `POST /api/health` con header `Authorization: Bearer <codice>` e corpo JSON:
+
+```json
+{ "fonte": "comando-rapido", "data": "2026-12-09",
+  "hrv_notte": [42, 48, 39], "hrv_mattino": 55, "fc_riposo": 52, "fc_sonno": 56, "resp": 14.5,
+  "sonno_min": 384, "profondo_min": 48, "rem_min": 80, "sveglio_min": 35,
+  "passi": 9512, "esercizio_min": 35,
+  "allenamenti": [{ "tipo": "Running", "data": "2026-12-08", "durata_min": 47, "km": 7.6, "fc_media": 149 }] }
+```
+Tutti i campi sono facoltativi; i numeri possono arrivare come testo con la virgola. Passi ed esercizio vengono assegnati a ieri.
+`hrv_mattino` è la misura con Respira 1' sull'Apple Watch: dopo 5 mattine in 2 settimane diventa l'HRV di riferimento (le due serie non si mescolano).
+Controllo dell'ultimo invio (solo nomi delle metriche, nessun valore): `/api/health?check=1`.
+
+## Piano mezza maratona
+`api/_plan.js` è l'unica fonte del piano (22 settimane dal 14 dicembre 2026, gara il 16 maggio 2027, obiettivo 2:00). Lo usano il coach AI, le notifiche e l'app (`GET /api/plan`).
