@@ -883,7 +883,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(e.gen && e.gen.w){ renderGen(tr, e.gen.w); }
     else if(isTodayView){
       tr.insertAdjacentHTML("beforeend", '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" data-act="gen">'+(genBusy?"Il coach sta preparando la seduta…":"Crea l\'allenamento di oggi su misura")+'</button></div>'+(genErr?'<div class="small">'+esc(genErr)+'</div>':''));
-      if(!genBusy && !genErr && !genTried[key(t)] && new Date().getHours()>=5){ genTried[key(t)]=1; setTimeout(function(){ genWorkout(""); },300); }
+      if(!genBusy && !genErr && !genTried[key(t)] && new Date().getHours()>=5){ genTried[key(t)]=1; setTimeout(function(){ if(!weekToday() && !weekBusy) genWeek("", function(){ genWorkout(""); }); else genWorkout(""); },300); }
     }
     if(!(e.c&&e.c.allen) && isTodayView && p.check) tr.insertAdjacentHTML("beforeend",'<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn light" data-act="done-allen">Fatto ✓</button><button class="btn light" data-act="done-other">Ho fatto altro</button></div>');
     tr.insertAdjacentHTML("beforeend", feedbackHTML(e));
@@ -929,7 +929,23 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
         '<a class="btn ghost" href="#coach" data-act="talk-hrv">Chiedi al coach</a>';
       adv.classList.remove("hidden");
     } else adv.classList.add("hidden");
+    var WT=weekToday(), hT2=hOf(t);
+    if(key(current)===key(t) && !weekBusy && !weekErr && new Date().getHours()>=5 && (!WT || (!WT.hrv && hT2 && hT2.hrv!=null)) && !weekTried[key(t)+(hT2&&hT2.hrv!=null?"h":"")]){
+      weekTried[key(t)+(hT2&&hT2.hrv!=null?"h":"")]=1; setTimeout(function(){ var W2=weekToday(), h2=hOf(today()); if(!weekBusy && (!W2 || (!W2.hrv && h2 && h2.hrv!=null))) genWeek(""); },500);
+    }
     var wc=document.getElementById("weekcard");
+    if(WT && key(current)===key(t)){
+      var rowsA="", TIPO={forza:"Forza",corsa:"Corsa","corsa qualità":"Corsa di qualità",misto:"Misto",mobilità:"Mobilità","riposo attivo":"Riposo attivo",riposo:"Riposo"};
+      (WT.w.giorni||[]).slice(0,7).forEach(function(g){ var dg=fromKey(g.data), isT=g.data===key(t), eg=entries[g.data]||{}, done=eg.c&&eg.c.allen;
+        var lab = isT && eg.gen && eg.gen.w ? eg.gen.w.titolo : g.titolo;
+        var sub = (TIPO[g.tipo]||g.tipo)+(g.durata_min?" · "+g.durata_min+"'":"")+(g.intensita?" · "+g.intensita:"")+(g.quando?" · "+g.quando:"")+(done?" · fatto ✓":"")+(holidayName(dg)?" · festivo":"");
+        rowsA+='<div class="ev'+(isT?' nowev':'')+'"><time>'+cap(GIORNI[dg.getDay()]).slice(0,3)+' '+dg.getDate()+'</time><div><b>'+esc(lab)+'</b><span class="s">'+esc(sub)+'</span>'+(g.nota?'<span class="s" style="display:block;opacity:.8">'+esc(g.nota)+'</span>':'')+'</div></div>'; });
+      wc.innerHTML='<div class="label">Calendario allenamenti · riscritto stamattina dal coach</div><h2>I prossimi 7 giorni</h2>'+(WT.w.logica?'<div class="small muted">'+esc(WT.w.logica)+'</div>':'')+'<div class="agenda">'+rowsA+'</div>'+
+        '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-act="week-redo">Ripianifica</button></div>'+(weekBusy?'<div class="small">Il coach sta ripianificando…</div>':'')+(weekErr?'<div class="small">'+esc(weekErr)+'</div>':'');
+      wc.classList.remove("hidden");
+    } else if(weekBusy && key(current)===key(t)){
+      wc.innerHTML='<div class="label">Calendario allenamenti</div><h2>I prossimi 7 giorni</h2><div class="small">Il coach sta riscrivendo il piano della settimana…</div>'; wc.classList.remove("hidden");
+    } else
     if(cal && cal.calendars && key(current)===key(t)){
       var W=weekPlan(), rows="", LBL={ALTRO:"Allenamento libero",A:"Forza · total body A",B:"Forza · total body B",A2:"Forza + funicella",RUN:"Corsa facile",WALK:"Riposo attivo",VOLLEY:"Riposo · stasera alleni la pallavolo"};
       var rdyT=readiness(t), lvT=rdyT?rdyT.lvl:"none";
@@ -1195,6 +1211,36 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var f=function(m){ return pad(Math.floor(m/60))+":"+pad(m%60); };
     return out.map(function(w){ return f(w[0])+"–"+f(w[1])+" ("+(w[1]-w[0])+"')"; });
   }
+  // ---------- FESTIVITÀ ----------
+  function easter(y){ var a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1; return new Date(y,mo-1,da); }
+  function holidayName(d){
+    var md=pad(d.getMonth()+1)+"-"+pad(d.getDate()), F={"01-01":"Capodanno","01-06":"Epifania","04-25":"Festa della Liberazione","05-01":"Festa del lavoro","05-21":"San Zeno, patrono di Verona","06-02":"Festa della Repubblica","08-15":"Ferragosto","11-01":"Ognissanti","12-08":"Immacolata","12-25":"Natale","12-26":"Santo Stefano"};
+    if(F[md]) return F[md]; var em=addDays(easter(d.getFullYear()),1); if(key(em)===key(d)) return "Pasquetta"; return "";
+  }
+
+  // ---------- PIANO SETTIMANALE RISCRITTO DAL COACH OGNI MATTINA ----------
+  var LSW="andrea-coach-week-ai", weekAI=load(LSW,null), weekBusy=false, weekErr="", weekTried={};
+  function weekCtx(){
+    var t=today(), lines=[genContext()], days=[];
+    for(var i=0;i<7;i++){ var d=addDays(t,i), k=key(d), hn=holidayName(d);
+      var ev = (cal&&cal.calendars) ? evsOn(k).map(evLine).join("; ") : "agenda non collegata";
+      days.push(k+" "+GIORNI[d.getDay()]+(hn?" — FESTIVO ("+hn+"), niente lavoro di routine":"")+": impegni: "+(ev||"nessuno")+((cal&&cal.calendars)?" | finestre libere: "+(freeWindows(k).join(", ")||"poche"):"")); }
+    lines.push("Prossimi 7 giorni:\n"+days.join("\n"));
+    return lines.join("\n");
+  }
+  function weekToday(){ return weekAI && weekAI.k===key(today()) ? weekAI : null; }
+  async function genWeek(req, then){
+    if(weekBusy) return; weekBusy=true; weekErr=""; renderOggi();
+    try{
+      var r=await fetch("/api/coach",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mode:"week",context:weekCtx(),request:req||""})});
+      var d=await r.json().catch(function(){return {};});
+      if(!r.ok||!d.week) weekErr=d.error||"Piano non creato: riprova.";
+      else { var h=hOf(today()); weekAI={k:key(today()),at:Date.now(),hrv:!!(h&&h.hrv!=null),w:d.week}; store(LSW,weekAI); }
+    }catch(x){ weekErr="Offline: riprova quando hai rete."; }
+    weekBusy=false; renderOggi(); if(then && !weekErr) then();
+  }
+  function todaySlot(){ var W=weekToday(); if(!W) return null; var k=key(today()); return (W.w.giorni||[]).filter(function(g){ return g.data===k; })[0] || null; }
+
   function genContext(){
     var t=today(), lines=[context()];
     if(cal && cal.calendars) lines.push("Finestre libere di oggi in agenda (06:30–22:00): "+(freeWindows(key(t)).join(", ")||"nessuna finestra di almeno 30'")+".");
@@ -1208,6 +1254,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(bits.length) hist.push(GIORNI[d.getDay()]+" "+d.getDate()+": "+bits.join("; ")); }
     lines.push("Storico allenamenti 7 giorni: "+(hist.join(" | ")||"nessun dato")+".");
     var tn=(entries[key(t)]||{}).note; if(tn) lines.push("Nota di oggi scritta da Andrea: "+tn);
+    var hn=holidayName(t); if(hn) lines.push("Oggi è festivo ("+hn+"): niente lavoro di routine, più tempo libero.");
+    var sl=todaySlot(); if(sl) lines.push("Nel piano settimanale di stamattina oggi è previsto: "+sl.tipo+" — "+sl.titolo+(sl.durata_min?" ("+sl.durata_min+"')":"")+(sl.quando?", "+sl.quando:"")+(sl.nota?". "+sl.nota:"")+". Costruisci la seduta coerente con questo, salvo richiesta diversa.");
     return lines.join("\n");
   }
   async function genWorkout(req){
@@ -1257,7 +1305,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     lines.push("Fatto oggi: "+(it.filter(function(i){return e.c&&e.c[i.k];}).map(function(i){return i.b;}).join(", ")||"niente ancora")+".");
     lines.push("Da fare: "+(it.filter(function(i){return !(e.c&&e.c[i.k]);}).map(function(i){return i.b;}).join(", ")||"niente")+".");
     lines.push(agendaCtx());
-    if(cal && cal.calendars){ var WP=weekPlan(), wl=[]; for(var q=0;q<7;q++){ var dq=addDays(WP.mon,q), kq=key(dq); wl.push(cap(GIORNI[dq.getDay()])+" "+dq.getDate()+": "+(SHORT[WP.days[kq]]||WP.days[kq])+((entries[kq]||{}).c&&(entries[kq]||{}).c.allen?" (fatta)":"")+" ["+Math.round(WP.info[kq].busy*10)/10+" h impegni]"); }
+    var WTc=weekToday(); if(WTc){ lines.push("Piano dei prossimi 7 giorni riscritto stamattina dal coach: "+(WTc.w.giorni||[]).map(function(g){ return g.data+" "+g.tipo+": "+g.titolo; }).join("; ")+"."); }
+    else if(cal && cal.calendars){ var WP=weekPlan(), wl=[]; for(var q=0;q<7;q++){ var dq=addDays(WP.mon,q), kq=key(dq); wl.push(cap(GIORNI[dq.getDay()])+" "+dq.getDate()+": "+(SHORT[WP.days[kq]]||WP.days[kq])+((entries[kq]||{}).c&&(entries[kq]||{}).c.allen?" (fatta)":"")+" ["+Math.round(WP.info[kq].busy*10)/10+" h impegni]"); }
       lines.push("Piano settimanale flessibile calcolato dall'app in base all'agenda: "+wl.join("; ")+(WP.skipped.length?". Non entra: "+WP.skipped.join(", "):"")+"."); }
     lines.push(todoCtx());
     lines.push("Ultimi 7 giorni:");
@@ -1328,6 +1377,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     else if(act==="done-allen"){ e.c.allen=true; e.sess=plan(current).id; save(); renderOggi(); }
     else if(act==="full"){ e.full=true; save(); renderOggi(); }
     else if(act==="done-other"){ var what=prompt("Cosa hai fatto? (es. forza parte alta 40', corsa 30')"); if(what){ e.c.allen=true; e.sess="ALTRO"; e.note=((e.note?e.note+" · ":"")+"fatto: "+what).slice(0,500); save(); renderOggi(); } }
+    else if(act==="week-redo"){ var nt2=(document.getElementById("gennote")||{}).value||""; genWeek(nt2.trim(), function(){ var e3=entry(key(today())); if(!(e3.c&&e3.c.allen)){ delete e3.gen; save(); genWorkout(nt2.trim()); } }); }
     else if(act==="gen"||act==="gen-new"){ genWorkout(act==="gen-new"?"proponi una seduta diversa da quella appena generata":""); }
     else if(act==="gen-short"){ genWorkout("stessa logica ma più corta: massimo 20-25 minuti"); }
     else if(act==="gen-hard"){ genWorkout("rendila più intensa, se readiness e recupero lo permettono; altrimenti spiega perché no"); }

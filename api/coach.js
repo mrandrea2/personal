@@ -137,39 +137,58 @@ const WORKOUT_TOOL = {
   }
 };
 
-async function generateWorkout(context, request, res) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
+// Chiamata con output strutturato: strumento facoltativo, ripresa senza strumenti, JSON riparato
+async function structured(system, tool, context, request) {
+  const user = 'Dati di oggi dall\'app:\n' + String(context).slice(0, 16000) + '\n\nRichiesta: ' + (String(request || '').slice(0, 300) || 'procedi');
+  const call = body => fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({
-      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
-      max_tokens: 4000,
-      system: WORKOUT_SYSTEM + '\n\nUsa lo strumento scheda_allenamento per consegnare la seduta. Se non puoi usarlo, rispondi solo con il JSON. Nei testi non usare mai il carattere " : scrivi i secondi come «30 sec».',
-      tools: [WORKOUT_TOOL],
-      tool_choice: { type: 'auto' },
-      messages: [{ role: 'user', content: 'Dati di oggi dall\'app:\n' + String(context).slice(0, 12000) + '\n\nRichiesta: ' + (String(request || '').slice(0, 300) || 'genera l\'allenamento di oggi') }]
-    })
+    body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 5000, ...body })
   });
+  const noQuotes = '\n\nNei testi non usare mai il carattere " : scrivi i secondi come «30 sec».';
+  let r = await call({ system: system + '\n\nUsa lo strumento ' + tool.name + ' per consegnare il risultato. Se non puoi usarlo, rispondi solo con il JSON.' + noQuotes, tools: [tool], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content: user }] });
   let data = await r.json();
   if (!r.ok) {
-    // se il modello non accetta gli strumenti, riprova chiedendo solo il JSON
-    const r2 = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 4000,
-        system: WORKOUT_SYSTEM + '\n\nNei testi non usare mai il carattere " : scrivi i secondi come «30 sec».',
-        messages: [{ role: 'user', content: 'Dati di oggi dall\'app:\n' + String(context).slice(0, 12000) + '\n\nRichiesta: ' + (String(request || '').slice(0, 300) || 'genera l\'allenamento di oggi') }] })
-    });
-    data = await r2.json();
-    if (!r2.ok) return res.status(502).json({ error: (data && data.error && data.error.message) || 'Errore API' });
+    r = await call({ system: system + '\n\nRispondi solo con un oggetto JSON con i campi dello schema: ' + JSON.stringify(tool.input_schema.properties) + noQuotes, messages: [{ role: 'user', content: user }] });
+    data = await r.json();
+    if (!r.ok) return { error: (data && data.error && data.error.message) || 'Errore API' };
   }
-  const tool = (data.content || []).find(b => b.type === 'tool_use');
-  let w = tool && tool.input;
-  if (!w) w = parseJSON((data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n'));
-  if (!w || !Array.isArray(w.blocchi) || !w.blocchi.length) {
-    return res.status(502).json({ error: 'Il coach non ha restituito una scheda valida' + (data.stop_reason === 'max_tokens' ? ' (risposta troppo lunga)' : '') + ': riprova' });
-  }
+  const t = (data.content || []).find(b => b.type === 'tool_use');
+  const out = (t && t.input) || parseJSON((data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n'));
+  return out ? { out } : { error: 'Il coach non ha restituito un risultato valido' + (data.stop_reason === 'max_tokens' ? ' (troppo lungo)' : '') + ': riprova' };
+}
+
+async function generateWorkout(context, request, res) {
+  const { out: w, error } = await structured(WORKOUT_SYSTEM.replace(/Rispondi SOLO con un oggetto JSON[\s\S]*$/, ''), WORKOUT_TOOL, context, request || 'genera l\'allenamento di oggi');
+  if (error || !w || !Array.isArray(w.blocchi) || !w.blocchi.length) return res.status(502).json({ error: error || 'Il coach non ha restituito una scheda valida: riprova' });
   return res.status(200).json({ workout: w });
+}
+
+// Piano dei prossimi 7 giorni, riscritto ogni mattina
+const WEEK_SYSTEM = `Sei il preparatore atletico personale di Andrea Bertelli. Ogni mattina riscrivi il suo piano di allenamento per i prossimi 7 giorni (oggi compreso), come un coach umano che ripianifica in base a come sta.
+
+Obiettivi della settimana tipo: 3 sedute di forza (manubri componibili, funicella, fitball, elastico, a casa), 1–2 corse (una facile in zona 2; una di qualità solo se il recupero lo permette), mobilità e passeggiate negli altri giorni; almeno 1 giorno di riposo vero. Perdere grasso mantenendo e costruendo muscolo, migliorare l'aerobico, stare bene.
+
+Regole:
+- Oggi pesa la readiness reale (HRV notturno, FC a riposo, sonno, segnali); i giorni futuri sono previsioni che rivedrai domani.
+- Leggi l'agenda come impegni di lavoro e famiglia: scuola = lavoro; pallavolo/Arena = allena la squadra (sera occupata); tennis con «Andrea» = lavora al circolo; eventi di Jessica = è a casa con Sofia. Festivi e giorni senza lavoro = più tempo: lì metti le sedute più lunghe o di qualità.
+- Non mettere lavori duri sulle gambe in giorni consecutivi (corsa di qualità, ripetute, gambe pesanti); alterna sistemi; dopo un giorno duro, il giorno dopo lavoro diverso o più leggero, non per forza riposo.
+- Rispetta ciò che è già stato fatto nei giorni scorsi (storico) e il feedback («facile/dura», «meglio/peggio»).
+- Ogni giorno: tipo, titolo specifico (es. «Gambe + potenza», «Corsa progressiva 45'», «Parte alta + core», «Riposo attivo: camminata con Sofia»), durata, intensità, quando farla in base alle finestre libere, una nota breve sul perché.`;
+const WEEK_TOOL = {
+  name: 'piano_settimana', description: 'Registra il piano di allenamento dei prossimi 7 giorni.',
+  input_schema: { type: 'object', properties: {
+    logica: { type: 'string', description: '2-3 frasi: come hai costruito la settimana' },
+    giorni: { type: 'array', items: { type: 'object', properties: {
+      data: { type: 'string', description: 'YYYY-MM-DD' }, tipo: { type: 'string', enum: ['forza', 'corsa', 'corsa qualità', 'misto', 'mobilità', 'riposo attivo', 'riposo'] },
+      titolo: { type: 'string' }, durata_min: { type: 'integer' }, intensita: { type: 'string', enum: ['bassa', 'media', 'alta'] }, quando: { type: 'string' }, nota: { type: 'string' }
+    }, required: ['data', 'tipo', 'titolo'] } }
+  }, required: ['giorni'] }
+};
+async function generateWeek(context, request, res) {
+  const { out, error } = await structured(WEEK_SYSTEM, WEEK_TOOL, context, request || 'riscrivi il piano dei prossimi 7 giorni');
+  if (error || !out || !Array.isArray(out.giorni) || !out.giorni.length) return res.status(502).json({ error: error || 'Piano non valido: riprova' });
+  return res.status(200).json({ week: out });
 }
 
 export default async function handler(req, res) {
@@ -183,6 +202,10 @@ export default async function handler(req, res) {
 
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+  if (body && body.mode === 'week') {
+    try { return await generateWeek(body.context || '', body.request || '', res); }
+    catch (e) { return res.status(502).json({ error: 'Coach non raggiungibile, riprova tra poco' }); }
+  }
   if (body && body.mode === 'workout') {
     try { return await generateWorkout(body.context || '', body.request || '', res); }
     catch (e) { return res.status(502).json({ error: 'Coach non raggiungibile, riprova tra poco' }); }
