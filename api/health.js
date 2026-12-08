@@ -265,6 +265,11 @@ const nums = v => {
   if (typeof v === 'number') return isFinite(v) ? [v] : [];
   if (Array.isArray(v)) return v.flatMap(nums);
   if (typeof v === 'object') return nums(v.value ?? v.qty ?? v.valore);
+  // durate scritte dal Comando Rapido: «1 h 20 min», «1 ora e 5 minuti», «45 min» → minuti
+  if (typeof v === 'string' && /\d\s*(h|ora|ore|hr|min)/i.test(v) && !/\n/.test(v)) {
+    const hh = v.match(/(\d+(?:[.,]\d+)?)\s*(?:h|ora|ore|hr)/i), mm = v.match(/(\d+(?:[.,]\d+)?)\s*min/i);
+    if (hh || mm) return [(hh ? parseFloat(hh[1].replace(',', '.')) * 60 : 0) + (mm ? parseFloat(mm[1].replace(',', '.')) : 0)];
+  }
   return String(v).split(/[\n;|]+|,\s+/).map(x => { x = x.trim(); if (/^\d{1,3}([.,]\d{3})+$/.test(x)) x = x.replace(/[.,]/g, ''); return parseFloat(x.replace(',', '.').replace(/[^\d.\-]/g, '')); }).filter(x => isFinite(x));
 };
 const one = v => { const l = nums(v); return l.length ? l.reduce((a, b) => a + b, 0) / l.length : null; };
@@ -280,7 +285,7 @@ function parseShortcut(b, seen) {
   const rhr = one(b.fc_riposo); if (rhr != null && rhr > 25 && rhr < 120) { h.rhr = Math.round(rhr); seen.fc_riposo = 1; }
   const hs = one(b.fc_sonno); if (hs != null && hs > 25 && hs < 120) { h.hrSleep = Math.round(hs); seen.fc_sonno = 1; }
   const rs = one(b.resp); if (rs != null && rs > 4 && rs < 40) { h.resp = r1(rs); seen.resp = 1; }
-  let sl = one(b.sonno_ore); if (sl == null && b.sonno_min != null) { const m = one(b.sonno_min); if (m != null) sl = m / 60; }
+  let sl = typeof b.sonno_ore === 'string' && /min|ora|ore|h\b/i.test(b.sonno_ore) ? one(b.sonno_ore) / 60 : one(b.sonno_ore); if (sl == null && b.sonno_min != null) { const m = one(b.sonno_min); if (m != null) sl = m / 60; }
   if (sl != null && sl > 1000) sl = sl / 3600; else if (sl != null && sl > 24) sl = sl / 60; // secondi o minuti
   if (sl != null && sl > 0 && sl <= 16) { h.sleep = r1(sl); seen.sonno = 1; }
   for (const [f, src] of [['deep', 'profondo_min'], ['rem', 'rem_min'], ['awake', 'sveglio_min']]) { let v = one(b[src]); if (v != null && v > 900) v = v / 60; if (v != null && v >= 0 && v < 900) h[f] = Math.round(v); }
