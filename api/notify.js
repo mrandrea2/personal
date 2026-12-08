@@ -17,7 +17,7 @@ export async function buildMessage(kind, days, now) {
   const k = now.key, A = analysis(days, k), zone = A ? A.zone : null;
   if (kind === 'mattino') return morningMessage(days, k, now.wd) || { title: 'Buongiorno', body: 'I dati di stanotte non sono ancora arrivati: apri l\'app e tocca Aggiorna.' };
   if (kind === 'acqua') return { title: 'Acqua', body: 'A metà giornata dovresti essere a 1 litro: borraccia piena?' };
-  if (kind === 'allenamento') { const s = session(now.wd, zone); if (!s) return null; return { title: 'Allenamento di oggi', body: s + '. Fallo prima delle 21' + (A && A.sleep != null && A.sleep < 6 ? ', dopo una notte corta conta ancora di più.' : '.') }; }
+  if (kind === 'allenamento') { const s = session(now.wd, zone, k); if (!s) return null; return { title: 'Allenamento di oggi', body: s + '. Fallo prima delle 21' + (A && A.sleep != null && A.sleep < 6 ? ', dopo una notte corta conta ancora di più.' : '.') }; }
   if (kind === 'spuntino') return now.wd === 1 || now.wd === 4 ? { title: 'Pallavolo stasera', body: 'Spuntino adesso: banana + yogurt greco, e bevi.' } : null;
   if (kind === 'letto') { const y = days[k] || {}; return y.sleep != null && y.sleep < 6 ? { title: 'A letto entro le 22:45', body: `Stanotte hai dormito ${hm(y.sleep)}: oggi il recupero vale doppio. Telefono fuori dalla camera.` } : { title: 'Tra mezz\'ora a letto', body: 'Luci basse, niente mail, 3 respiri lenti.' }; }
   return null;
