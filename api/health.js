@@ -318,7 +318,13 @@ function parseShortcutV2(b, seen) {
     // se il filtro per fase non ha funzionato le quattro liste sono uguali: allora non so le fasi
     const same = String(b.scor_i) === String(b.sdeep_i) && String(b.sdeep_i) === String(b.srem_i);
     if (same) { addStage('sonno', b.scor_i, b.scor_f); seen.fasi_sonno = 'non distinte'; }
-    else { addStage('core', b.scor_i, b.scor_f); addStage('deep', b.sdeep_i, b.sdeep_f); addStage('rem', b.srem_i, b.srem_f); addStage('awake', b.sawk_i, b.sawk_f); seen.fasi_sonno = 'ok'; }
+    else {
+      // se l'azione del «Core» non ha filtro, contiene tutti i pezzi di sonno (anche Profondo/REM): allora è il totale
+      const ds = new Set([...lines(b.sdeep_i), ...lines(b.srem_i)]);
+      const tutto = lines(b.scor_i).some(x => ds.has(x));
+      addStage(tutto ? 'tutto' : 'core', b.scor_i, b.scor_f); addStage('deep', b.sdeep_i, b.sdeep_f); addStage('rem', b.srem_i, b.srem_f); addStage('awake', b.sawk_i, b.sawk_f);
+      seen.fasi_sonno = tutto ? 'totale + fasi' : 'ok';
+    }
   } else {
     const sv = lines(b.sonno_v), si = lines(b.sonno_i), sf = lines(b.sonno_f);
     for (let i = 0; i < Math.min(sv.length, si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: 'sonno', a, e }); }
@@ -335,7 +341,10 @@ function parseShortcutV2(b, seen) {
     const win = asleep.length ? asleep : sl;
     w0 = Math.min(...win.map(x => x.a)); w1 = Math.max(...win.map(x => x.e));
     const iv = re => sl.filter(x => re.test(x.l)).map(x => [x.a, x.e]);
-    const tot = unionMin(asleep.map(x => [x.a, x.e]));
+    // totale: unione dei pezzi di sonno meno i minuti da sveglio che ci cadono dentro
+    const awIv = sl.filter(x => /svegli|awake/.test(x.l)).map(x => [x.a, x.e]);
+    const allIv = sl.filter(x => x.l === 'tutto').map(x => [x.a, x.e]);
+    const tot = allIv.length ? Math.max(0, unionMin([...allIv, ...asleep.filter(x => x.l !== 'tutto').map(x => [x.a, x.e])]) - unionMin(awIv)) : unionMin(asleep.map(x => [x.a, x.e]));
     if (tot > 30) { h.sleep = r1(tot / 60); seen.sonno = sl.length; }
     const deep = unionMin(iv(/profond|deep/)), rem = unionMin(iv(/rem/)), awake = unionMin(iv(/svegli|awake/));
     if (deep) h.deep = Math.round(deep); if (rem) h.rem = Math.round(rem); if (awake || tot > 30) h.awake = Math.round(awake);
