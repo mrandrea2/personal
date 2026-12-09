@@ -313,7 +313,7 @@ function parseShortcutV2(b, seen) {
   const now = tms(b.inviato) || Date.now(), k = romeKey(now), h = {};
   // sonno: sessione che finisce nelle ultime 18 ore
   const sl = [];
-  const addStage = (lab, I, F) => { const si = lines(I), sf = lines(F); for (let i = 0; i < Math.min(si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: lab, a, e }); } };
+  const addStage = (lab, I, F) => { const si = lines(I), sf = lines(F); for (let i = 0; i < Math.min(si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e > a && e <= now + 600000 && e >= now - 20 * 3600000) sl.push({ l: lab, a, e }); } };
   if (b.scor_i != null || b.sdeep_i != null) {
     // se il filtro per fase non ha funzionato le quattro liste sono uguali: allora non so le fasi
     const same = String(b.scor_i) === String(b.sdeep_i) && String(b.sdeep_i) === String(b.srem_i);
@@ -324,6 +324,12 @@ function parseShortcutV2(b, seen) {
     for (let i = 0; i < Math.min(sv.length, si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: 'sonno', a, e }); }
   }
   let w0 = null, w1 = null;
+  // tieni solo la notte più recente: segmenti collegati con buchi < 3 ore
+  if (sl.length) {
+    const srt = [...sl].sort((x, y) => y.e - x.e); let lo = srt[0].a; const keep = [srt[0]];
+    for (const x of srt.slice(1)) { if (x.e >= lo - 3 * 3600000) { keep.push(x); lo = Math.min(lo, x.a); } }
+    sl.length = 0; sl.push(...keep);
+  }
   if (sl.length) {
     const asleep = sl.filter(x => !/letto|bed|svegli|awake/.test(x.l));
     const win = asleep.length ? asleep : sl;
@@ -348,9 +354,23 @@ function parseShortcutV2(b, seen) {
   if (fc.length >= 5) { h.hrSleep = Math.round(fc.reduce((a, c) => a + c, 0) / fc.length); seen.fc_sonno = fc.length; }
   const rs = pairs(b.resp_v, b.resp_i).filter(x => x.v > 4 && x.v < 40 && inWin(x)).map(x => x.v);
   if (rs.length) { h.resp = r1(rs.reduce((a, c) => a + c, 0) / rs.length); seen.resp = rs.length; }
+  // km di camminata+corsa e minuti di esercizio, sommati per giorno (oggi e ieri)
+  const out = {};
+  for (const [key, field, f] of [['dist', 'km', v => v > 100 ? v / 1000 : v], ['ex', 'ex', v => v]]) {
+    const pr = pairs(b[key + '_v'], b[key + '_i']); if (!pr.length) continue;
+    const by = {}; for (const x of pr) { const d = romeKey(x.t); by[d] = (by[d] || 0) + f(x.v); }
+    for (const d of Object.keys(by).sort().slice(-2)) (out[d] ||= {})[field] = field === 'km' ? r1(by[d]) : Math.round(by[d]);
+    seen[key] = pr.length;
+  }
+  // controllo per chi invia (mai salvato): primi valori grezzi e risultati
+  const raw = f => lines(b[f]).slice(0, 3);
+  seen.controllo = { ora_invio: b.inviato || null, hrv: raw('hrv_v'), hrv_ore: raw('hrv_i'), fc_riposo: raw('fcr_v'), fc_riposo_ore: raw('fcr_i'), fc: raw('fc_v'), fc_ore: raw('fc_i'),
+    sonno_core: [lines(b.scor_i).length, raw('scor_i')[0] || null, raw('scor_f')[0] || null], sonno_deep: lines(b.sdeep_i).length, sonno_rem: lines(b.srem_i).length, sonno_sveglio: lines(b.sawk_i).length,
+    notte: w0 != null ? romeHM(w0) + '–' + romeHM(w1) : null, risultato: h };
   seen.esempio_data = lines(b.hrv_i)[0] || null; seen.date_lette = lines(b.hrv_i).filter(x => tms(x) != null).length;
   seen.campioni = { hrv: lines(b.hrv_v).length, fc: lines(b.fc_v).length, sonno: sl.length, fcr: lines(b.fcr_v).length, resp: lines(b.resp_v).length };
-  return Object.keys(h).length ? { [k]: h } : {};
+  if (Object.keys(h).length) out[k] = { ...(out[k] || {}), ...h };
+  return out;
 }
 
 function parseShortcut(b, seen) {
@@ -468,6 +488,7 @@ export default async function handler(req, res) {
       const { days: incoming, seen, format, struttura } = aggregate(raw);
       const keys = Object.keys(incoming).sort();
       // Registro dell'ultimo invio: solo nomi delle metriche e conteggi, nessun valore
+      const controllo = seen.controllo; delete seen.controllo;
       const log = { at: Date.now(), formato: format, dimensione_kb: Math.round(size / 1024), metriche_ricevute: seen, giorni_riconosciuti: keys.length, da: keys[0] || null, a: keys[keys.length - 1] || null, content_type: req.headers['content-type'] || null, struttura };
       const cmds = [['SET', 'health:lastpost', JSON.stringify(log)]];
       // una tantum: cancella i giorni salvati prima della correzione del fuso orario (erano spostati di un giorno)
@@ -496,7 +517,7 @@ export default async function handler(req, res) {
           }
         }
       } catch (e) { log.notifica = 'errore: ' + e.message; }
-      return res.status(200).json({ ok: true, ...log });
+      return res.status(200).json({ ok: true, ...log, controllo });
     }
 
     res.setHeader('Allow', 'GET, POST');
