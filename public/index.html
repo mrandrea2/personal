@@ -979,6 +979,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var adv=document.getElementById("advice");
     if(rdy && rdy.A){
       var P=prescribe(current,rdy.A), it=interpret(rdy.A);
+      // se oggi c'è la seduta preparata dal coach, il consiglio parla di quella (niente due programmi diversi)
+      if(key(current)===key(t) && e.gen && e.gen.w && !e.full){
+        var zz=rdy.A.zone, gt=e.gen.w.titolo||"seduta del coach";
+        P={title:"Oggi: "+gt, items: zz==="push"?["Readiness alta: puoi spingere un po', RPE 8","Se la seduta ti sembra facile, aggiungi una serie o qualche minuto"]:zz==="green"?["Readiness buona: seduta come scritta sotto, RPE 7"]:zz==="yellow"?["Readiness media: tieni RPE 6, una serie in meno o -20% di durata","Niente cedimento, niente ritmi forti"]:["Readiness bassa: solo recupero attivo, anche se la seduta sotto prevede di più"], extra:P.extra};
+      }
       adv.innerHTML='<div class="label">Il consiglio di oggi</div><h2>'+esc(P.title)+'</h2><ul class="plain">'+P.items.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul>'+
         (P.extra.length?'<div class="small" style="display:flex;flex-direction:column;gap:6px">'+P.extra.map(function(x){return '<div>→ '+esc(x)+'</div>';}).join("")+'</div>':'')+
         (it.length?'<details><summary class="small">Perché: analisi HRV</summary><div class="small muted" style="display:flex;flex-direction:column;gap:6px;margin-top:8px">'+it.map(function(x){return '<div>'+esc(x)+'</div>';}).join("")+'</div></details>':'')+
