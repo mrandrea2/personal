@@ -40,3 +40,8 @@ Controllo dell'ultimo invio (solo nomi delle metriche, nessun valore): `/api/hea
 
 ## Piano mezza maratona
 `api/_plan.js` è l'unica fonte del piano (22 settimane dal 14 dicembre 2026, gara il 16 maggio 2027, obiettivo 2:00). Lo usano il coach AI, le notifiche e l'app (`GET /api/plan`).
+
+## Strava
+1. strava.com/settings/api → crea un'applicazione (gratuita). "Dominio di callback per l'autorizzazione": `personal-weld-mu.vercel.app`.
+2. Vercel → progetto → Settings → Environment Variables: `STRAVA_CLIENT_ID` e `STRAVA_CLIENT_SECRET`, poi Redeploy.
+3. App → card Readiness → «Collega Strava». Le attività degli ultimi 21 giorni vengono importate a ogni aggiornamento (al massimo ogni 20 minuti) nel campo `strava` di ogni giorno.
