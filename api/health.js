@@ -313,7 +313,7 @@ function parseShortcutV2(b, seen) {
   const now = tms(b.inviato) || Date.now(), k = romeKey(now), h = {};
   // sonno: sessione che finisce nelle ultime 18 ore
   const sl = [];
-  const addStage = (lab, I, F) => { const si = lines(I), sf = lines(F); for (let i = 0; i < Math.min(si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e > a && e <= now + 600000 && e >= now - 20 * 3600000) sl.push({ l: lab, a, e }); } };
+  const addStage = (lab, I, F) => { const si = lines(I), sf = lines(F); for (let i = 0; i < Math.min(si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e > a && e <= now + 600000 && e >= now - 30 * 3600000) sl.push({ l: lab, a, e }); } };
   if (b.scor_i != null || b.sdeep_i != null) {
     // se il filtro per fase non ha funzionato le quattro liste sono uguali: allora non so le fasi
     const same = String(b.scor_i) === String(b.sdeep_i) && String(b.sdeep_i) === String(b.srem_i);
