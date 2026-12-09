@@ -453,6 +453,20 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   // ---------- PIANO MEZZA MARATONA (da /api/plan, salvato sul telefono per l'uso offline) ----------
   var LSP="andrea-coach-hm-v1", HM=load(LSP,null);
   function loadHM(){ fetch("/api/plan",{cache:"no-store"}).then(function(r){ return r.ok?r.json():null; }).then(function(d){ if(d&&d.weeks){ var ch=!HM||JSON.stringify(HM)!==JSON.stringify(d); HM=d; store(LSP,d); wpCache.stamp=""; if(ch) render(); } }).catch(function(){}); }
+  // ---------- STRAVA (collegamento tramite /api/strava, attività nel campo h.strava) ----------
+  var stv=load("andrea-coach-strava-v1",null), stvMsg="";
+  function loadStrava(){ var tk=syncToken(); if(!tk) return; fetch("/api/strava",{headers:{authorization:"Bearer "+tk},cache:"no-store"}).then(function(r){ return r.ok?r.json():null; }).then(function(d){ if(d){ stv=d; store("andrea-coach-strava-v1",d); renderOggi(); } }).catch(function(){}); }
+  function stravaPost(action){ var tk=syncToken(); return fetch("/api/strava",{method:"POST",headers:{authorization:"Bearer "+tk,"content-type":"application/json"},body:JSON.stringify({action:action})}).then(function(r){ return r.json(); }); }
+  function stravaOf(d){ var h=hOf(d); return h&&h.strava ? h.strava : []; }
+  function actTxt(a){ return a.tipo+(a.km?" "+String(a.km).replace(".",",")+" km":"")+(a.pace?" a "+a.pace+"/km":(a.min?" "+a.min+"'":""))+(a.hr?" · FC "+a.hr:"")+(a.dplus>20?" · D+ "+a.dplus+" m":""); }
+  function lastRun(d){ for(var i=0;i<7;i++){ var x=addDays(d,-i), l=stravaOf(x).filter(function(a){ return /Corsa|Trail/.test(a.tipo); }); if(l.length) return {d:x,i:i,a:l[l.length-1]}; } return null; }
+  function stravaBox(){
+    if(!syncToken()) return "";
+    if(!stv) return "";
+    if(!stv.configurato) return '<details><summary class="small">Strava</summary><div class="small muted" style="margin-top:6px">Manca un passaggio su Vercel: aggiungi STRAVA_CLIENT_ID e STRAVA_CLIENT_SECRET nelle variabili del progetto e fai Redeploy.</div></details>';
+    if(!stv.collegato) return '<button class="btn ghost" data-act="stravaon">Collega Strava</button>'+(stvMsg?'<div class="small">'+esc(stvMsg)+'</div>':'');
+    return '<details><summary class="small">Strava'+(stv.atleta?' · '+esc(stv.atleta):'')+' collegato</summary><div class="small muted" style="margin-top:6px">'+(stv.ultimo?"Ultima importazione: "+new Date(stv.ultimo.at).toLocaleString("it-IT",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+" ("+stv.ultimo.attivita+" attività). ":"")+'Le corse arrivano da sole a ogni aggiornamento.</div><div class="row" style="margin-top:6px"><button class="btn ghost" data-act="stravasync">Importa ora</button><button class="btn ghost" data-act="stravaoff">Scollega</button></div>'+(stvMsg?'<div class="small">'+esc(stvMsg)+'</div>':'')+'</details>';
+  }
   function hmWeek(d){ if(!HM||!HM.weeks) return null; var i=Math.floor(Math.round((d-fromKey(HM.start))/86400000)/7); if(i<0||i>=HM.weeks.length) return null; var w=HM.weeks[i]; return {n:i+1,tot:HM.weeks.length,fase:w.fase,km:w.km,e:w.e,q:w.q,l:w.l,f:w.f,nota:w.nota,toRace:Math.round((fromKey(HM.race.date)-d)/86400000)}; }
   function isRace(d){ return HM && key(d)===HM.race.date; }
 
@@ -938,7 +952,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var imp = (tk ? '<button class="btn gold" data-act="sync">Aggiorna</button>' : '')+'<button class="btn ghost" data-act="import">Importa file</button>';
     var upd = (hmeta&&hmeta.to) ? '<span class="small muted">Dati fino al '+fromKey(hmeta.to).getDate()+' '+MESI[fromKey(hmeta.to).getMonth()].slice(0,3)+' · '+(hmeta.via==="sync"?"arrivati ":"importati ")+new Date(hmeta.at).toLocaleString("it-IT",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+'</span>' : '';
     var link = tk ? '' : '<details><summary class="small">Sincronizzazione automatica</summary><div class="field" style="margin-top:8px"><label for="tokin">Codice di sincronizzazione</label><input id="tokin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla il codice"></div><button class="btn gold" data-act="savetok" style="margin-top:8px">Collega</button></details>';
-    imp += link;
+    imp += link + stravaBox();
+    var lr=lastRun(current), runLine = lr ? '<div class="small">Ultima corsa (Strava): '+(lr.i===0?"oggi":lr.i===1?"ieri":GIORNI[lr.d.getDay()].toLowerCase())+', '+esc(actTxt(lr.a))+'</div>' : '';
     if(!rdy || lv==="none"){
       rc.className="card ready";
       var hasData = !!(hmeta && hmeta.to), hT=hOf(current);
@@ -946,7 +961,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       var txt = rdy ? "Per confrontarti con la tua media servono almeno 3 dei 7 giorni precedenti. Importa un periodo più lungo."
         : hasData ? "Gli altri giorni ci sono"+(hT&&hT.sleep!=null?", e il sonno di stanotte ("+hm(hT.sleep)+") è arrivato":"")+". L'HRV di oggi arriva dall'orologio con il prossimo invio: riprova con «Aggiorna» più tardi."
         : "Al mattino importa il CSV di Health Auto Export: HRV, FC a riposo e sonno decidono quanto spingere oggi.";
-      rc.innerHTML='<div class="label">Readiness</div><h2>'+ttl+'</h2><div class="small muted">'+txt+'</div><div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
+      rc.innerHTML='<div class="label">Readiness</div><h2>'+ttl+'</h2><div class="small muted">'+txt+'</div>'+runLine+'<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
     } else {
       var H=rdy.h, hv=rdy.A?rdy.A.today:H.hrv, hrr=rdy.A?rdy.A.today/rdy.A.base7:rdy.hr, s1='<div class="stat"><b>'+(hv!=null?Math.round(hv):"—")+'</b><span class="small muted">HRV '+(rdy.A&&rdy.A.F==="hrvAM"?"mattino":"notte")+(hrr!=null?' · <span class="'+(hrr>=1?"up":"down")+'">'+pctTxt(hrr)+'</span>':'')+'</span></div>';
       var s2='<div class="stat"><b>'+(H.rhr!=null?H.rhr:"—")+'</b><span class="small muted">FC riposo'+(rdy.rd!=null?' · <span class="'+(rdy.rd<=0?"up":"down")+'">'+(rdy.rd>0?"+":"")+Math.round(rdy.rd)+'</span>':(isT?' · in giornata':''))+'</span></div>';
@@ -957,7 +972,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       var AA=rdy.A, scoreTxt = AA ? '<div style="display:flex;align-items:baseline;gap:8px"><b style="font-family:var(--display);font-size:44px;line-height:1">'+AA.score+'</b><span class="small muted">/100 recupero · '+ZLAB[AA.zone]+'</span></div>' : '';
       rc.innerHTML='<div class="label">Readiness · Apple Salute</div><div class="lvl"><span class="dot"></span><h2>'+RLAB[lv][0]+(rdy.push?" +":"")+'</h2></div><div style="font-weight:600">'+(rdy.push?"Pronto: oggi puoi spingere un po' di più.":RLAB[lv][1])+'</div>'+scoreTxt+
         '<div class="stats">'+s1+s2+s3+'</div><div class="small muted">'+esc(note)+((rdy.A||rdy.bh)?' Media 7 giorni: HRV '+Math.round(rdy.A?rdy.A.base7:rdy.bh)+(rdy.br?', FC '+Math.round(rdy.br):'')+'.':'')+'</div>'+
-        (H.wk&&H.wk.length?'<div class="small">Allenamenti registrati: '+esc(H.wk.join(", "))+'</div>':'')+
+        (H.wk&&H.wk.length?'<div class="small">Allenamenti registrati: '+esc(H.wk.join(", "))+'</div>':'')+runLine+
         '<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
     }
 
@@ -1356,7 +1371,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     for(var i=6;i>=0;i--){
       var d=addDays(t,-i), x=entries[key(d)]; if(!x) continue;
       var parts=[]; if(x.c&&x.c.allen) parts.push("allenamento fatto"); if(x.peso) parts.push("peso "+x.peso+" kg"); if(x.passi) parts.push(x.passi+" passi"); if(x.sonno) parts.push("sonno "+x.sonno+" h"); if(x.energia) parts.push("energia "+x.energia+"/5"); if(x.umore) parts.push("umore "+x.umore+"/5");
-      if(x.h){ if(x.h.hrv!=null) parts.push("HRV notte "+Math.round(x.h.hrv)); if(x.h.hrvAM!=null) parts.push("HRV mattino "+Math.round(x.h.hrvAM)); if(x.h.hrSleep!=null) parts.push("FC sonno "+x.h.hrSleep); if(x.h.resp!=null) parts.push("respirazione "+x.h.resp); if(x.h.runs) parts.push("corse: "+x.h.runs.map(function(r){ return r.km+" km"+(r.pace?" a "+r.pace+"/km":"")+(r.hr?" FC "+r.hr:""); }).join(", ")); if(x.h.rhr!=null) parts.push("FC riposo "+x.h.rhr); if(x.h.sleep!=null) parts.push("sonno orologio "+hm(x.h.sleep)); if(x.h.ex!=null) parts.push(x.h.ex+"' esercizio"); if(x.h.wk) parts.push("allenamenti: "+x.h.wk.join(", ")); }
+      if(x.h){ if(x.h.hrv!=null) parts.push("HRV notte "+Math.round(x.h.hrv)); if(x.h.hrvAM!=null) parts.push("HRV mattino "+Math.round(x.h.hrvAM)); if(x.h.hrSleep!=null) parts.push("FC sonno "+x.h.hrSleep); if(x.h.resp!=null) parts.push("respirazione "+x.h.resp); if(x.h.strava) parts.push("Strava: "+x.h.strava.map(actTxt).join(", ")); if(x.h.runs) parts.push("corse: "+x.h.runs.map(function(r){ return r.km+" km"+(r.pace?" a "+r.pace+"/km":"")+(r.hr?" FC "+r.hr:""); }).join(", ")); if(x.h.rhr!=null) parts.push("FC riposo "+x.h.rhr); if(x.h.sleep!=null) parts.push("sonno orologio "+hm(x.h.sleep)); if(x.h.ex!=null) parts.push(x.h.ex+"' esercizio"); if(x.h.wk) parts.push("allenamenti: "+x.h.wk.join(", ")); }
       parts.push(Math.round(score(d)*100)+"% voci");
       lines.push("- "+GIORNI[d.getDay()]+" "+d.getDate()+": "+parts.join(", "));
     }
@@ -1415,6 +1430,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var act=a.getAttribute("data-act"), e=entry(key(current));
     if(act==="checkin"){ openSheet(); }
     else if(act==="import"){ document.getElementById("hfile").click(); }
+    else if(act==="stravaon"){ stravaPost("start").then(function(d){ if(d&&d.url) location.href=d.url; else { stvMsg="Strava: "+((d&&d.error)||"collegamento non disponibile"); renderOggi(); } }).catch(function(){ stvMsg="Strava: sei offline?"; renderOggi(); }); }
+    else if(act==="stravasync"){ stvMsg="Importo…"; renderOggi(); stravaPost("sync").then(function(d){ stvMsg=d&&d.attivita!=null?"Importate "+d.attivita+" attività.":(d&&d.error)||"Fatto."; loadStrava(); syncHealth(true); }).catch(function(){ stvMsg="Importazione non riuscita."; renderOggi(); }); }
+    else if(act==="stravaoff"){ stravaPost("disconnect").then(function(){ stvMsg=""; loadStrava(); }); }
     else if(act==="sync"){ var st=document.getElementById("hstatus"); if(st) st.textContent="Aggiorno…"; syncHealth(true); }
     else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); syncCal(true); renderOggi(); } }
     else if(act==="done-allen"){ e.c.allen=true; e.sess=plan(current).id; save(); renderOggi(); }
@@ -1513,7 +1531,10 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 
   render();
   maybeAsk();
-  syncHealth(false); syncCal(false); checkNotif(); loadHM();
+  (function(){ var m=(location.search.match(/[?&]strava=([a-z]+)/)||[])[1]; if(!m) return;
+    stvMsg={ok:"Strava collegato: ho importato le attività degli ultimi 60 giorni.",annullato:"Collegamento a Strava annullato.",scaduto:"Collegamento scaduto: riprova.",permessi:"Su Strava lascia spuntata la lettura delle attività e riprova.",errore:"Strava non ha accettato il collegamento: controlla i codici su Vercel."}[m]||"";
+    try{ history.replaceState(null,"",location.pathname); }catch(e){} if(m==="ok") syncHealth(true); })();
+  syncHealth(false); syncCal(false); checkNotif(); loadHM(); loadStrava();
   // aggiornamenti automatici: controlla una nuova versione a ogni apertura e ricarica appena è pronta
   if("serviceWorker" in navigator){
     var swReloaded=false;

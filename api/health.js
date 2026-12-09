@@ -7,6 +7,7 @@
 // Accesso: header "Authorization: Bearer <token>". Nel codice c'è solo l'hash SHA-256 del token.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { syncStrava } from './_strava.js';
 import { sendAll } from './push.js';
 import { romeNow, morningMessage } from './_logic.js';
 
@@ -371,6 +372,8 @@ export default async function handler(req, res) {
 
   try {
     if (req.method === 'GET') {
+      // corse di Strava: importate al massimo ogni 20 minuti, mai bloccanti
+      let strava = null; try { strava = await syncStrava(conf); } catch (e) { strava = { errore: e.message }; }
       const n = Math.min(120, Math.max(1, parseInt(req.query.days, 10) || 35));
       const keys = []; const t = new Date();
       for (let i = 0; i < n; i++) { const d = new Date(t); d.setDate(t.getDate() - i); keys.push(d.toISOString().slice(0, 10)); }
@@ -379,7 +382,7 @@ export default async function handler(req, res) {
       const days = {};
       (vals.result || []).forEach((v, i) => { if (v) { try { days[keys[i]] = JSON.parse(v); } catch {} } });
       let last = null; try { last = lp.result ? JSON.parse(lp.result) : null; } catch {}
-      return res.status(200).json({ days, updated: meta.result ? +meta.result : null, last });
+      return res.status(200).json({ days, updated: meta.result ? +meta.result : null, last, strava });
     }
 
     if (req.method === 'POST') {
