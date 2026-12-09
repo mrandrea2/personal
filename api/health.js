@@ -259,7 +259,7 @@ function finish(acc) {
 // { fonte:"comando-rapido", data:"2026-12-09", hrv_mattino, hrv_notte:[…] o "42\n45", fc_riposo, fc_sonno, resp,
 //   sonno_ore | sonno_min, profondo_min, rem_min, sveglio_min, inizio_sonno, fine_sonno, passi, kcal, esercizio_min,
 //   allenamenti:[{tipo, data, durata_min, km, fc_media}] }  — numeri anche come testo con la virgola ("45,3 ms")
-const SC_KEYS = ['hrv_mattino', 'hrv_notte', 'fc_riposo', 'fc_sonno', 'sonno_ore', 'sonno_min'];
+const SC_KEYS = ['hrv_mattino', 'hrv_notte', 'fc_riposo', 'fc_sonno', 'sonno_ore', 'sonno_min', 'hrv_v', 'sonno_v'];
 const isShortcut = b => b && typeof b === 'object' && !Array.isArray(b) && (/comando|shortcut/i.test(String(b.fonte || b.source || '')) || SC_KEYS.some(k => b[k] != null));
 const nums = v => {
   if (v == null || v === '') return [];
@@ -277,7 +277,60 @@ const one = v => { const l = nums(v); return l.length ? l.reduce((a, b) => a + b
 const median = l => { const x = [...l].sort((a, b) => a - b), m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
 const r1 = x => Math.round(x * 10) / 10;
 const hhmm = s => { const m = String(s || '').match(/(\d{1,2})[:.](\d{2})/); return m ? m[1].padStart(2, '0') + ':' + m[2] : null; };
+// ---- Comando Rapido v2 (file pronto da importare): campioni grezzi, la logica la fa il server ----
+// hrv_v/hrv_i, fcr_v/fcr_i, fc_v/fc_i, resp_v/resp_i, sonno_v/sonno_i/sonno_f: liste separate da a capo; inviato = ora di invio
+const lines = v => Array.isArray(v) ? v.map(String) : String(v ?? '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+const tms = x => { const t = Date.parse(String(x).trim().replace(' ', 'T')); return isFinite(t) ? t : null; };
+const num1 = x => { const m = String(x).replace(',', '.').match(/-?\d+(?:\.\d+)?/); return m ? parseFloat(m[0]) : null; };
+function pairs(vals, times) {
+  const v = lines(vals), t = lines(times), out = [];
+  for (let i = 0; i < Math.min(v.length, t.length); i++) { const n = num1(v[i]), ts = tms(t[i]); if (n != null && ts != null) out.push({ v: n, t: ts }); }
+  return out;
+}
+const unionMin = iv => { // minuti coperti da intervalli che possono sovrapporsi (iPhone + Watch)
+  const x = iv.filter(a => a[1] > a[0]).sort((a, b) => a[0] - b[0]); let tot = 0, cs = null, ce = null;
+  for (const [a, b] of x) { if (ce == null || a > ce) { if (ce != null) tot += ce - cs; cs = a; ce = b; } else if (b > ce) ce = b; }
+  if (ce != null) tot += ce - cs; return tot / 60000;
+};
+const romeKey = ts => new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+const romeHM = ts => new Date(ts).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
+function parseShortcutV2(b, seen) {
+  const now = tms(b.inviato) || Date.now(), k = romeKey(now), h = {};
+  // sonno: sessione che finisce nelle ultime 18 ore
+  const sv = lines(b.sonno_v), si = lines(b.sonno_i), sf = lines(b.sonno_f), sl = [];
+  for (let i = 0; i < Math.min(sv.length, si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: sv[i].toLowerCase(), a, e }); }
+  seen.sonno_etichette = [...new Set(sv.map(x => x.toLowerCase()))].slice(0, 10);
+  let w0 = null, w1 = null;
+  if (sl.length) {
+    const asleep = sl.filter(x => !/letto|bed|svegli|awake/.test(x.l));
+    const win = asleep.length ? asleep : sl;
+    w0 = Math.min(...win.map(x => x.a)); w1 = Math.max(...win.map(x => x.e));
+    const iv = re => sl.filter(x => re.test(x.l)).map(x => [x.a, x.e]);
+    const tot = unionMin(asleep.map(x => [x.a, x.e]));
+    if (tot > 30) { h.sleep = r1(tot / 60); seen.sonno = sl.length; }
+    const deep = unionMin(iv(/profond|deep/)), rem = unionMin(iv(/rem/)), awake = unionMin(iv(/svegli|awake/));
+    if (deep) h.deep = Math.round(deep); if (rem) h.rem = Math.round(rem); if (awake || tot > 30) h.awake = Math.round(awake);
+    h.sleepStart = romeHM(w0); h.sleepEnd = romeHM(w1);
+  }
+  const inWin = x => w0 != null ? x.t >= w0 && x.t <= w1 : x.t >= now - 12 * 3600000;
+  const hrv = pairs(b.hrv_v, b.hrv_i).filter(x => x.v > 5 && x.v < 300);
+  const night = hrv.filter(inWin).map(x => x.v);
+  if (night.length) { h.hrv = r1(median(night)); seen.hrv_notte = night.length; }
+  // misura del mattino: la più recente dopo il risveglio e negli ultimi 30 minuti (Respira 1')
+  const am = hrv.filter(x => x.t <= now + 60000 && x.t >= now - 30 * 60000 && (w1 == null || x.t > w1)).sort((a, b2) => b2.t - a.t)[0];
+  if (am) { h.hrvAM = r1(am.v); seen.hrv_mattino = 1; }
+  const fcr = pairs(b.fcr_v, b.fcr_i).filter(x => x.v > 25 && x.v < 120 && x.t >= now - 30 * 3600000).sort((a, b2) => b2.t - a.t)[0];
+  if (fcr) { h.rhr = Math.round(fcr.v); seen.fc_riposo = 1; }
+  const fc = pairs(b.fc_v, b.fc_i).filter(x => x.v > 25 && x.v < 200 && w0 != null && inWin(x)).map(x => x.v);
+  if (fc.length >= 5) { h.hrSleep = Math.round(fc.reduce((a, c) => a + c, 0) / fc.length); seen.fc_sonno = fc.length; }
+  const rs = pairs(b.resp_v, b.resp_i).filter(x => x.v > 4 && x.v < 40 && inWin(x)).map(x => x.v);
+  if (rs.length) { h.resp = r1(rs.reduce((a, c) => a + c, 0) / rs.length); seen.resp = rs.length; }
+  seen.campioni = { hrv: lines(b.hrv_v).length, fc: lines(b.fc_v).length, sonno: sv.length, fcr: lines(b.fcr_v).length, resp: lines(b.resp_v).length };
+  return Object.keys(h).length ? { [k]: h } : {};
+}
+
 function parseShortcut(b, seen) {
+  if (/v2/.test(String(b.fonte || '')) || b.hrv_i != null || b.sonno_i != null) return parseShortcutV2(b, seen);
   const today = romeNow().key;
   const k = dayOf(b.data || b.date) || today;
   const out = {}, h = {};
