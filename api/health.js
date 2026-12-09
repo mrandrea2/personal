@@ -280,7 +280,22 @@ const hhmm = s => { const m = String(s || '').match(/(\d{1,2})[:.](\d{2})/); ret
 // ---- Comando Rapido v2 (file pronto da importare): campioni grezzi, la logica la fa il server ----
 // hrv_v/hrv_i, fcr_v/fcr_i, fc_v/fc_i, resp_v/resp_i, sonno_v/sonno_i/sonno_f: liste separate da a capo; inviato = ora di invio
 const lines = v => Array.isArray(v) ? v.map(String) : String(v ?? '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-const tms = x => { const t = Date.parse(String(x).trim().replace(' ', 'T')); return isFinite(t) ? t : null; };
+const MESI_IT = { gen: 0, feb: 1, mar: 2, apr: 3, mag: 4, giu: 5, lug: 6, ago: 7, set: 8, ott: 9, nov: 10, dic: 11, jan: 0, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, dec: 11 };
+const romeTs = (y, mo, d, h, mi, se) => { // ora locale di Roma → timestamp
+  const guess = Date.UTC(y, mo, d, h, mi, se || 0);
+  const off = new Date(guess).toLocaleString('sv-SE', { timeZone: 'Europe/Rome' });
+  const back = Date.parse(off.replace(' ', 'T') + 'Z');
+  return guess - (back - guess);
+};
+const tms = x => {
+  const s = String(x).trim(); if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) { const t = Date.parse(s); if (isFinite(t)) return t; }
+  let m = s.match(/(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4}),?\s*(?:alle(?: ore)?\s*)?(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?/i);
+  if (m) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return romeTs(y, +m[2] - 1, +m[1], +m[4], +m[5], m[6] ? +m[6] : 0); }
+  m = s.match(/(\d{1,2})\s+([a-zà]{3})[a-z]*\.?\s+(\d{4}),?\s*(?:alle(?: ore)?\s*|at\s*)?(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?/i);
+  if (m && MESI_IT[m[2].toLowerCase()] != null) return romeTs(+m[3], MESI_IT[m[2].toLowerCase()], +m[1], +m[4], +m[5], m[6] ? +m[6] : 0);
+  const t = Date.parse(s); return isFinite(t) ? t : null;
+};
 const num1 = x => { const m = String(x).replace(',', '.').match(/-?\d+(?:\.\d+)?/); return m ? parseFloat(m[0]) : null; };
 function pairs(vals, times) {
   const v = lines(vals), t = lines(times), out = [];
@@ -297,9 +312,17 @@ const romeHM = ts => new Date(ts).toLocaleTimeString('it-IT', { timeZone: 'Europ
 function parseShortcutV2(b, seen) {
   const now = tms(b.inviato) || Date.now(), k = romeKey(now), h = {};
   // sonno: sessione che finisce nelle ultime 18 ore
-  const sv = lines(b.sonno_v), si = lines(b.sonno_i), sf = lines(b.sonno_f), sl = [];
-  for (let i = 0; i < Math.min(sv.length, si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: sv[i].toLowerCase(), a, e }); }
-  seen.sonno_etichette = [...new Set(sv.map(x => x.toLowerCase()))].slice(0, 10);
+  const sl = [];
+  const addStage = (lab, I, F) => { const si = lines(I), sf = lines(F); for (let i = 0; i < Math.min(si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: lab, a, e }); } };
+  if (b.scor_i != null || b.sdeep_i != null) {
+    // se il filtro per fase non ha funzionato le quattro liste sono uguali: allora non so le fasi
+    const same = String(b.scor_i) === String(b.sdeep_i) && String(b.sdeep_i) === String(b.srem_i);
+    if (same) { addStage('sonno', b.scor_i, b.scor_f); seen.fasi_sonno = 'non distinte'; }
+    else { addStage('core', b.scor_i, b.scor_f); addStage('deep', b.sdeep_i, b.sdeep_f); addStage('rem', b.srem_i, b.srem_f); addStage('awake', b.sawk_i, b.sawk_f); seen.fasi_sonno = 'ok'; }
+  } else {
+    const sv = lines(b.sonno_v), si = lines(b.sonno_i), sf = lines(b.sonno_f);
+    for (let i = 0; i < Math.min(sv.length, si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: 'sonno', a, e }); }
+  }
   let w0 = null, w1 = null;
   if (sl.length) {
     const asleep = sl.filter(x => !/letto|bed|svegli|awake/.test(x.l));
@@ -325,12 +348,13 @@ function parseShortcutV2(b, seen) {
   if (fc.length >= 5) { h.hrSleep = Math.round(fc.reduce((a, c) => a + c, 0) / fc.length); seen.fc_sonno = fc.length; }
   const rs = pairs(b.resp_v, b.resp_i).filter(x => x.v > 4 && x.v < 40 && inWin(x)).map(x => x.v);
   if (rs.length) { h.resp = r1(rs.reduce((a, c) => a + c, 0) / rs.length); seen.resp = rs.length; }
-  seen.campioni = { hrv: lines(b.hrv_v).length, fc: lines(b.fc_v).length, sonno: sv.length, fcr: lines(b.fcr_v).length, resp: lines(b.resp_v).length };
+  seen.esempio_data = lines(b.hrv_i)[0] || null; seen.date_lette = lines(b.hrv_i).filter(x => tms(x) != null).length;
+  seen.campioni = { hrv: lines(b.hrv_v).length, fc: lines(b.fc_v).length, sonno: sl.length, fcr: lines(b.fcr_v).length, resp: lines(b.resp_v).length };
   return Object.keys(h).length ? { [k]: h } : {};
 }
 
 function parseShortcut(b, seen) {
-  if (/v2/.test(String(b.fonte || '')) || b.hrv_i != null || b.sonno_i != null) return parseShortcutV2(b, seen);
+  if (/v[23]/.test(String(b.fonte || '')) || b.hrv_i != null || b.sonno_i != null || b.scor_i != null) return parseShortcutV2(b, seen);
   const today = romeNow().key;
   const k = dayOf(b.data || b.date) || today;
   const out = {}, h = {};
