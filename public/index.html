@@ -311,6 +311,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     <h2>Questa settimana</h2>
     <div class="stats" id="stats"></div>
   </section>
+  <section class="card" id="loadcard2"></section>
+  <section class="card" id="runcard"></section>
   <section class="card">
     <div class="label">Analisi HRV</div>
     <h2 id="hrvhead">—</h2>
@@ -853,6 +855,10 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
         else if(z==="yellow"){ r.title="Corsa facile corta"; r.items=["20–25' facilissimi, oppure camminata veloce","Niente allunghi"]; }
         else { r.title="Niente corsa oggi"; r.items=["Camminata 30'","Mobilità 10'"]; }
       }
+      if(zones() && z!=="red"){
+        if(pid==="Q" && z!=="yellow") r.items.push("I tuoi ritmi: soglia (Z4) "+zoneTxt(null,3)+"; ritmo gara 5'40\"/km; recuperi in Z1");
+        else r.items.push("Il tuo ritmo facile (Z2): "+zoneTxt(null,1)+". Se la FC sale sopra, rallenta anche camminando un tratto");
+      }
     } else if(strength){
       var main = pid==="B" ? "sull'affondo indietro" : "sul goblet squat";
       if(z==="push"){ r.title="Forza: spingi"; r.items=["Sessione completa, recuperi 90\"","+1 serie "+main+", RPE 8 (1 ripetizione in riserva)","Se l'ultima serie esce facile: +1–2 kg la prossima volta"]; }
@@ -865,7 +871,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       else if(z==="yellow"){ r.title="Corsa breve"; r.items=["25–30' molto facili, oppure camminata veloce","Niente allunghi né salite"]; }
       else { r.title="Niente corsa oggi"; r.items=["Camminata 30', anche con Sofia nel passeggino","Mobilità 10'"]; }
     } else if(volley){
-      r.title="Serata di pallavolo"; r.items=["Niente allenamento personale","Spuntino 60–90' prima: banana + yogurt greco"];
+      var fw=(cal&&cal.calendars&&key(d)===key(today()))?freeWindows(key(d)).filter(function(w){ return +((w.match(/\((\d+)'\)/)||[])[1]||0)>=50; }):[];
+      r.title=fw.length?"Pallavolo stasera, pomeriggio libero":"Serata di pallavolo";
+      r.items=fw.length?[(z==="red"?"Solo camminata 30' e mobilità":z==="yellow"?"Corsa facile 30' o forza parte alta 30', RPE 6":"Corsa facile 30–40' o forza parte alta e core 35'")+" nella finestra "+fw[0].replace(/ \(.*\)/,"")+", finendo almeno 1 ora prima della pallavolo","Spuntino 60–90' prima della pallavolo: banana + yogurt greco"]:((cal&&cal.calendars)?["Giornata piena: la sera alleni la squadra, oggi va bene così"]:["Se nel pomeriggio hai un'ora libera: corsa facile 30' o forza parte alta e core, finendo 1 ora prima della pallavolo"]).concat(["Spuntino 60–90' prima: banana + yogurt greco"]);
       if(z==="red"||z==="yellow") r.items.push("Durante il lavoro dimostra poco: oggi la tua energia è limitata");
     } else {
       r.title = z==="push"?"Riposo attivo + core":"Riposo attivo"; r.items=["Camminata 30' a passo svelto","10' di mobilità"].concat(z==="push"?["Core extra: 3 giri dead bug 8 + plank 40\""]:[]);
@@ -941,7 +949,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(!genBusy && !genErr && !genTried[key(t)] && new Date().getHours()>=5){ genTried[key(t)]=1; setTimeout(function(){ if(!weekToday() && !weekBusy) genWeek("", function(){ genWorkout(""); }); else genWorkout(""); },300); }
     }
     if(!(e.c&&e.c.allen) && isTodayView && p.check) tr.insertAdjacentHTML("beforeend",'<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn light" data-act="done-allen">Fatto ✓</button><button class="btn light" data-act="done-other">Ho fatto altro</button></div>');
-    tr.insertAdjacentHTML("beforeend", feedbackHTML(e));
+    tr.insertAdjacentHTML("beforeend", feedbackHTML(e)+logFormHTML(e, plan(current)));
 
     var nc=nowCard(e,plan(current)), nel=document.getElementById("now");
     nel.classList.toggle("hidden",!nc);
@@ -976,6 +984,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
         '<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
     }
 
+    var lc=document.getElementById("loadcard"); if(!lc){ lc=document.createElement("section"); lc.className="card"; lc.id="loadcard"; rc.parentNode.insertBefore(lc, rc.nextSibling); }
+    lc.innerHTML=loadHTML(current);
     var adv=document.getElementById("advice");
     if(rdy && rdy.A){
       var P=prescribe(current,rdy.A), it=interpret(rdy.A);
@@ -1065,6 +1075,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   }
   function renderStorico(){
     var t=today(), wi=weekInfo();
+    var lc2=document.getElementById("loadcard2"); if(lc2){ var rows2=""; for(var j=13;j>=0;j--){ var dj=addDays(t,-j), ej=entries[key(dj)]; if(ej&&ej.log) rows2+='<div class="ev"><time>'+cap(GIORNI[dj.getDay()]).slice(0,3)+' '+dj.getDate()+'</time><div><span class="s">'+esc(logLine(ej.log))+'</span></div></div>'; }
+      lc2.innerHTML=loadHTML(t)+(rows2?'<div class="label" style="margin-top:8px">Sedute registrate · 14 giorni</div><div class="agenda">'+rows2+'</div>':''); }
+    renderRunCard();
     document.getElementById("stats").innerHTML=
       '<div class="stat"><b>'+wi.tr+'/4</b><span class="small muted">allenamenti</span></div>'+
       '<div class="stat"><b>'+wi.med+'/4</b><span class="small muted">meditazioni</span></div>'+
@@ -1262,6 +1275,71 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       '<div class="row" style="display:flex;gap:6px;flex-wrap:wrap">'+b("dopo","meglio","Dopo sto meglio")+b("dopo","uguale","Uguale")+b("dopo","peggio","Peggio")+'</div>';
   }
 
+  // ---------- CORSA: SOGLIA, ZONE E VO2MAX ----------
+  var LSR="andrea-coach-run-v1", RUN=load(LSR,{});
+  function secTxt(s){ s=Math.round(s); return Math.floor(s/60)+"'"+pad(s%60)+'"'; }
+  function parsePace(t){ var m=String(t||"").match(/(\d{1,2})\D+(\d{1,2})/); return m ? (+m[1])*60+(+m[2]) : null; }
+  function zones(){
+    var T=RUN.tPace, L=RUN.lthr; if(!T && !L) return null;
+    var z=[["Z1","Recupero",1.29,1.45,0,0.85],["Z2","Facile / lungo",1.14,1.29,0.85,0.89],["Z3","Medio",1.06,1.13,0.90,0.94],["Z4","Soglia",0.99,1.05,0.95,0.99],["Z5","Ripetute veloci",0.90,0.98,1.00,1.06]];
+    return z.map(function(r){ return {z:r[0],nome:r[1],p:T?[T*r[2],T*r[3]]:null,hr:L?[Math.round(L*r[4]),Math.round(L*r[5])]:null}; });
+  }
+  function zoneTxt(Z,i){ var r=zones(); if(!r) return ""; r=r[i]; return (r.p?secTxt(r.p[0])+"–"+secTxt(r.p[1])+"/km":"")+(r.hr?(r.p?", ":"")+"FC "+(r.hr[0]||"")+(r.hr[0]?"–":"<")+r.hr[1]:""); }
+  function hmPred(){ if(!RUN.tPace) return null; var p=RUN.tPace*1.04; return {pace:p, tempo:p*21.0975}; }
+  function hms(s){ s=Math.round(s); return Math.floor(s/3600)+":"+pad(Math.floor(s%3600/60))+":"+pad(s%60); }
+  function zoneOfRun(lg){
+    var r=zones(); if(!r) return null; var p=lg.km&&lg.min?lg.min*60/lg.km:null;
+    for(var i=0;i<r.length;i++){ var x=r[i]; if(lg.hr&&x.hr&&lg.hr<=x.hr[1]) return x.z; if(!lg.hr&&p&&x.p&&p>=x.p[0]) return x.z; }
+    return "Z5";
+  }
+  function renderRunCard(){
+    var el=document.getElementById("runcard"); if(!el) return;
+    var r=zones(), hm=hmPred();
+    var rows = r ? '<div class="agenda">'+r.map(function(x,i){ return '<div class="ev"><time>'+x.z+'</time><div><b>'+esc(x.nome)+'</b><span class="s">'+esc(zoneTxt(null,i))+'</span></div></div>'; }).join("")+'</div>' : '<div class="small muted">Fai il test di soglia: 15\' di riscaldamento facile, poi 30\' da solo in piano al massimo sostenibile in modo costante. Segna i km percorsi nei 30\' e la FC media degli ultimi 20\' (dal riepilogo dell\'allenamento sul Watch).</div>';
+    el.innerHTML='<div class="label">Corsa · soglia e zone</div><h2>'+(RUN.tPace?"Soglia "+secTxt(RUN.tPace)+"/km"+(RUN.lthr?" · FC "+RUN.lthr:""):"Le tue zone di corsa")+'</h2>'+
+      (hm?'<div class="small">Mezza stimata oggi: <b>'+hms(hm.tempo)+'</b> ('+secTxt(hm.pace)+'/km). Obiettivo 2:00:00 = 5\'41"/km.</div>':'')+
+      (RUN.vo2?'<div class="small">VO2max stimato (Cooper): <b>'+RUN.vo2.toFixed(1)+'</b> ml/kg/min</div>':'')+rows+
+      '<details><summary class="small">Inserisci un test</summary><div class="field" style="margin-top:8px"><label>Test 30\': km percorsi</label><input id="t30km" inputmode="decimal" placeholder="es. 5,6"></div>'+
+      '<div class="field"><label>FC media ultimi 20\'</label><input id="t30hr" inputmode="numeric" placeholder="es. 168"></div>'+
+      '<div class="field"><label>Oppure soglia diretta (min:sec al km)</label><input id="tpace" placeholder="es. 5:20"></div>'+
+      '<div class="field"><label>Test di Cooper: metri in 12\'</label><input id="cooper" inputmode="numeric" placeholder="es. 2600"></div>'+
+      '<button class="btn gold" data-act="savetest">Salva</button>'+(RUN.data?'<div class="small muted">Ultimo test: '+esc(RUN.data)+'</div>':'')+'</div></details>';
+  }
+  // ---------- CARICO: sRPE (minuti × fatica), acuto 7 gg, cronico 28 gg ----------
+  var RPE_FB={facile:4,giusta:6,dura:8};
+  function loadOf(k){
+    var e=entries[k]; if(!e) return 0;
+    if(e.log && e.log.min) return e.log.min*(e.log.rpe||5);
+    if(e.c&&e.c.allen){ var dur=(e.gen&&e.gen.w&&e.gen.w.durata_min)||30; return dur*(RPE_FB[(e.fb||{}).rpe]||5); }
+    return 0;
+  }
+  function loadStats(d){
+    var a=0,c=0,days=0; for(var i=0;i<28;i++){ var l=loadOf(key(addDays(d,-i))); if(i<7) a+=l; c+=l; if(entries[key(addDays(d,-i))]) days++; }
+    var cw=c/4, ratio = cw>0 ? a/cw : null;
+    var lvl = ratio==null ? "none" : ratio<0.8 ? "basso" : ratio<=1.3 ? "ok" : ratio<=1.5 ? "alto" : "rischio";
+    return {acuto:Math.round(a), cronico:Math.round(cw), ratio:ratio, lvl:lvl, days:days};
+  }
+  var LOADLBL={basso:["Carico in calo","Stai facendo meno del solito: se stai bene puoi aggiungere."],ok:["Carico in equilibrio","Stai lavorando nella zona giusta."],alto:["Carico in salita","Settimana più pesante del solito: guarda l'HRV prima di aggiungere."],rischio:["Carico troppo alto","Hai aumentato troppo in fretta: scarica qualche giorno."],none:["Carico","Registra le sedute per vedere carico acuto e cronico."]};
+  function loadHTML(d){
+    var L=loadStats(d), lb=LOADLBL[L.lvl];
+    return '<div class="label">Carico di allenamento</div><h2>'+lb[0]+'</h2><div class="stats"><div class="stat"><b>'+L.acuto+'</b><span class="small muted">acuto · 7 gg</span></div><div class="stat"><b>'+L.cronico+'</b><span class="small muted">cronico · media sett.</span></div><div class="stat"><b>'+(L.ratio!=null?L.ratio.toFixed(2):"—")+'</b><span class="small muted">rapporto</span></div></div><div class="small muted">'+esc(lb[1])+' Carico = minuti × fatica (1–10). Zona sicura del rapporto: 0,8–1,3.</div>';
+  }
+  function logLine(lg){
+    var p = lg.km&&lg.min ? lg.min*60/lg.km : null, z=lg.tipo==="corsa"?zoneOfRun(lg):null;
+    return (lg.tipo==="corsa"?"Corsa":lg.tipo==="forza"?"Forza":"Altro")+" "+lg.min+"'"+(lg.km?" · "+String(lg.km).replace(".",",")+" km":"")+(p?" · "+secTxt(p)+"/km":"")+(lg.hr?" · FC "+lg.hr:"")+(z?" ("+z+")":"")+" · fatica "+lg.rpe+"/10 · carico "+(lg.min*lg.rpe);
+  }
+  function logFormHTML(e, p){
+    if(!(e.c&&e.c.allen)) return "";
+    if(e.log && !e.editLog) return '<div class="small" style="margin-top:6px">Registrato: '+esc(logLine(e.log))+' <button class="btn light" data-act="editlog" style="padding:4px 10px">Modifica</button></div>';
+    var isRunP = ["Q","LONG","RUN","RACE"].indexOf(p.id)>=0 || /corsa|lungo/i.test((e.gen&&e.gen.w&&e.gen.w.titolo)||p.title||"");
+    var lg=e.log||{tipo:isRunP?"corsa":(p.id==="A"||p.id==="B"||p.id==="A2")?"forza":"altro", min:(e.gen&&e.gen.w&&e.gen.w.durata_min)||"", rpe:RPE_FB[(e.fb||{}).rpe]||""};
+    var t=function(v,l){ return '<button class="btn '+(lg.tipo===v?'gold':'light')+'" data-logtipo="'+v+'">'+l+'</button>'; };
+    return '<div class="label" style="margin-top:8px">Registra la seduta</div><div class="row" style="display:flex;gap:6px;flex-wrap:wrap">'+t("corsa","Corsa")+t("forza","Forza")+t("altro","Altro")+'</div>'+
+      '<div class="row" style="display:flex;gap:6px;flex-wrap:wrap"><input id="lgmin" inputmode="numeric" placeholder="minuti" value="'+(lg.min||"")+'" style="width:80px"><input id="lgrpe" inputmode="numeric" placeholder="fatica 1–10" value="'+(lg.rpe||"")+'" style="width:100px">'+
+      (lg.tipo==="corsa"?'<input id="lgkm" inputmode="decimal" placeholder="km" value="'+(lg.km||"")+'" style="width:70px"><input id="lghr" inputmode="numeric" placeholder="FC media" value="'+(lg.hr||"")+'" style="width:90px">':'')+
+      '<button class="btn dark" data-act="savelog">Salva</button></div><div class="small muted">Minuti e FC media li trovi nel riepilogo dell\'allenamento sul Watch o in Fitness. Fatica: 1 = nulla, 5 = media, 8 = dura, 10 = massima.</div>';
+  }
+
   // ---------- ALLENAMENTO GENERATO ----------
   var genBusy=false, genErr="", genTried={};
   function freeWindows(k){
@@ -1349,7 +1427,12 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   function context(){
     var t=today(), k=key(t), e=entries[k]||{c:{}}, p=plan(t), it=items(t), lines=[];
     var rdy=readiness(t);
-    var hwx=hmWeek(t);
+    var hwx=hmWeek(t), ZZ=zones(), LS=loadStats(t), HP=hmPred();
+    if(ZZ) lines.push("Zone di corsa di Andrea (da test"+(RUN.data?" del "+RUN.data:"")+"): "+ZZ.map(function(x,i){ return x.z+" "+x.nome+" "+zoneTxt(null,i); }).join("; ")+"."+(HP?" Mezza stimata oggi "+hms(HP.tempo)+" ("+secTxt(HP.pace)+"/km).":"")+(RUN.vo2?" VO2max stimato "+RUN.vo2.toFixed(1)+".":"")+" Nelle corse prescrivi ritmo e FC usando queste zone, con i minuti per zona.");
+    else lines.push("Zone di corsa non ancora misurate: proponi il test di soglia (30' a tutta in piano, km e FC media ultimi 20') in un giorno verde con tempo libero, e intanto usa la sensazione (parlare = facile).");
+    lines.push("Carico (minuti × fatica 1–10): acuto 7 gg "+LS.acuto+", cronico media settimanale "+LS.cronico+(LS.ratio!=null?", rapporto "+LS.ratio.toFixed(2)+" ("+LOADLBL[LS.lvl][0]+")":"")+". Zona sicura 0,8–1,3: sopra 1,5 riduci, sotto 0,8 puoi aumentare se l'HRV è buono.");
+    var logs=[]; for(var li=1;li<=14;li++){ var dl=addDays(t,-li), el=entries[key(dl)]; if(el&&el.log) logs.push(key(dl)+" "+logLine(el.log)); }
+    if(logs.length) lines.push("Sedute registrate (ultimi 14 gg):\n"+logs.join("\n"));
     lines.push("Oggi: "+GIORNI[t.getDay()]+" "+t.getDate()+" "+MESI[t.getMonth()]+" "+t.getFullYear()+". "+(hwx?"Preparazione mezza: settimana "+hwx.n+" di "+hwx.tot+" ("+hwx.fase+"), forza: "+serie(t)+".":"Blocco "+blockOf(t)+", settimana "+weekOf(t)+" di 4 ("+serie(t)+"). Dal 14 dicembre parte la preparazione della mezza."));
     lines.push("Previsto oggi: "+p.title+(p.dur?" ("+p.dur+")":"")+".");
     lines.push(hasCheckin(e) ? "Check-in di oggi: umore "+UMORE[e.umore-1]+" ("+e.umore+"/5), energia "+ENERGIA[e.energia-1]+" ("+e.energia+"/5), sonno circa "+e.sonno+" h"+(lowDay(e,rdy)&&!e.full?" → piano adattato a versione minima":"")+"." : "Check-in di oggi non ancora fatto.");
@@ -1425,6 +1508,20 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var b=ev.target.closest("[data-fb]"); if(!b) return;
     var kv=b.getAttribute("data-fb").split(":"), e=entry(key(current)); e.fb=e.fb||{}; e.fb[kv[0]]=kv[1]; save(); renderOggi();
   });
+  document.getElementById("v-storico").addEventListener("click",function(ev){
+    var a=ev.target.closest("[data-act]"); if(!a||a.getAttribute("data-act")!=="savetest") return;
+ var gv=function(id){ var x=document.getElementById(id); return x?x.value.replace(",",".").trim():""; };
+      var k30=parseFloat(gv("t30km")), h30=parseInt(gv("t30hr"),10), tp=parsePace(gv("tpace")), co=parseFloat(gv("cooper"));
+      if(k30>0) RUN.tPace=Math.round(1800/k30); if(tp) RUN.tPace=tp; if(h30>80) RUN.lthr=h30; if(co>1000) RUN.vo2=(co-504.9)/44.73;
+      if(k30>0||tp||h30>80||co>1000){ RUN.data=new Date().toLocaleDateString("it-IT"); store(LSR,RUN); wpCache.stamp=""; } renderStorico(); 
+  });
+  // tipo di seduta nel registro: aggiorna il modulo (corsa mostra km e FC)
+  document.getElementById("v-oggi").addEventListener("click",function(ev){
+    var b=ev.target.closest("[data-logtipo]"); if(!b) return;
+    var e=entry(key(current)), g=function(id){ var x=document.getElementById(id); return x?x.value.replace(",","."):""; };
+    var keep={min:parseInt(g("lgmin"),10)||"",rpe:parseInt(g("lgrpe"),10)||"",km:parseFloat(g("lgkm"))||null,hr:parseInt(g("lghr"),10)||null};
+    e.log=Object.assign({},e.log||{},keep,{tipo:b.getAttribute("data-logtipo")}); e.editLog=true; save(); renderOggi();
+  });
   document.getElementById("checks").addEventListener("click",function(ev){
     var b=ev.target.closest(".check"); if(!b) return;
     var e=entry(key(current)), f=b.getAttribute("data-k"); e.c[f]=!e.c[f]; if(f==="allen"){ if(e.c.allen) e.sess=plan(current).id; } save(); renderOggi();
@@ -1440,6 +1537,12 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     else if(act==="stravaoff"){ stravaPost("disconnect").then(function(){ stvMsg=""; loadStrava(); }); }
     else if(act==="sync"){ var st=document.getElementById("hstatus"); if(st) st.textContent="Aggiorno…"; syncHealth(true); }
     else if(act==="savetok"){ var v=(document.getElementById("tokin").value||"").trim(); if(v){ try{ localStorage.setItem(LST,v); }catch(x){} syncHealth(true); syncCal(true); renderOggi(); } }
+    else if(act==="savelog"){ var g=function(id){ var x=document.getElementById(id); return x?x.value.replace(",","."):""; };
+      var mn=parseInt(g("lgmin"),10), rp=parseInt(g("lgrpe"),10); if(!(mn>0) || !(rp>=1&&rp<=10)){ alert("Servono minuti e fatica da 1 a 10."); return; }
+      var gold=document.querySelector("#train [data-logtipo].gold"), tipo=gold?gold.getAttribute("data-logtipo"):((e.log&&e.log.tipo)||"altro");
+      var km=parseFloat(g("lgkm")), hr=parseInt(g("lghr"),10);
+      e.log={tipo:tipo,min:mn,rpe:rp,km:km>0?Math.round(km*100)/100:null,hr:hr>30?hr:null,at:Date.now()}; delete e.editLog; save(); renderOggi(); }
+    else if(act==="editlog"){ e.editLog=true; save(); renderOggi(); }
     else if(act==="done-allen"){ e.c.allen=true; e.sess=plan(current).id; save(); renderOggi(); }
     else if(act==="full"){ e.full=true; save(); renderOggi(); }
     else if(act==="done-other"){ var what=prompt("Cosa hai fatto? (es. forza parte alta 40', corsa 30')"); if(what){ e.c.allen=true; e.sess="ALTRO"; e.note=((e.note?e.note+" · ":"")+"fatto: "+what).slice(0,500); save(); renderOggi(); } }

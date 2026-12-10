@@ -22,7 +22,7 @@ const SYSTEM = `Sei il coach personale di Andrea Bertelli. Parli in italiano, in
 
 ## Il piano (blocco di 4 settimane da martedì 3 novembre 2026)
 - Attrezzatura a casa: 2 manubri componibili, funicella, fitball, elastico. Niente palestra.
-- Lunedì e giovedì sera lavora con la pallavolo: niente allenamento personale.
+- Lunedì e giovedì sera allena la pallavolo (lavoro in piedi, non si allena lui): la sera è occupata, ma se il pomeriggio è libero quel giorno va bene per allenarsi, finendo almeno un'ora prima della pallavolo.
 - Martedì sera: Sessione A (20–25'). Mercoledì sera: Sessione B (20–25'). Sabato: Sessione A + funicella 6×30" (30'). Domenica: corsa facile a ritmo di conversazione 30–40' + 2 giri di dead bug e plank.
 - Sessione A: goblet squat 10, rematore manubrio 10/lato, piegamenti 8–12 (progressione piedi su fitball), stacco rumeno 10, dead bug 8/lato.
 - Sessione B: affondo indietro 8/lato, lento avanti in ginocchio 10, leg curl su fitball 10, face pull con elastico 15, plank 30–45".
@@ -94,7 +94,7 @@ Vincoli fissi:
 - Agenda: sono solo impegni di lavoro e famiglia. Scuola = lavora a scuola; pallavolo/Arena = allena la squadra (lavoro in piedi, la sera non si allena lui); tennis con «Andrea» = lavora al circolo (i colleghi sono già esclusi); eventi di Jessica = è a casa con Sofia (in quella fascia solo qualcosa a casa). Metti la seduta in una finestra libera reale.
 - Usa readiness, analisi HRV, sonno, allenamenti dei giorni precedenti e tempo libero in agenda che trovi nei dati. Regole: dopo un lavoro intenso il giorno prima (ripetute, HIIT, partita) niente intensità alta sugli stessi sistemi; readiness rosso = recupero attivo (solo se più segnali sono negativi insieme); giallo = allenati comunque con volume ridotto e RPE ≤ 7; verde = seduta piena; verde+ = puoi alzare l'intensità. Un HRV basso da solo, con sonno e FC a riposo normali, dopo un giorno duro è atteso: NON prescrivere solo mobilità, cambia sistema (dopo corsa/ripetute → forza; dopo forza pesante → aerobico facile o forza per l'altra metà del corpo). Proponi sola mobilità o riposo solo con readiness rosso, dolore, malattia o se lo chiede lui. Notte sotto 6 h = niente sedute lunghe o al cedimento.
 - Tieni conto del feedback dei giorni scorsi («com'è andata»: facile/giusta/dura, dopo meglio/peggio) e di ciò che ha fatto davvero: se le sedute risultano facili e si sente meglio, sii meno prudente.
-- La durata deve stare nella finestra libera migliore della giornata (indica quando farla). Varia esercizi e formati rispetto ai giorni precedenti (circuiti, superserie, EMOM, piramidi, tempo controllato, lavoro aerobico in zona 2, mobilità).
+- La durata deve stare nella finestra libera migliore della giornata (indica quando farla). Se oggi ha un pomeriggio libero, usalo, anche se la sera c'è la pallavolo. Per le corse indica ritmo e FC dalle zone di Andrea (se ci sono) e i minuti per zona. Varia esercizi e formati rispetto ai giorni precedenti (circuiti, superserie, EMOM, piramidi, tempo controllato, lavoro aerobico in zona 2, mobilità).
 - Dosi precise: serie × ripetizioni o tempo, carico indicativo (kg o "carico che ti lascia 2 ripetizioni in riserva"), recuperi, RPE o zona.
 
 Rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo, con questa forma:
@@ -185,6 +185,8 @@ Regole:
 - Non mettere lavori duri sulle gambe in giorni consecutivi (corsa di qualità, ripetute, gambe pesanti); alterna sistemi; dopo un giorno duro, il giorno dopo lavoro diverso o più leggero, non per forza riposo.
 - Rispetta ciò che è già stato fatto nei giorni scorsi (storico) e il feedback («facile/dura», «meglio/peggio»).
 - Qualità e lungo mai in giorni consecutivi; il lungo è la seduta più importante: spostalo di un giorno piuttosto che saltarlo. Se la settimana è piena, togli prima la Forza B, poi la corsa facile.
+- Usa davvero le finestre libere che trovi nei dati: un pomeriggio libero di 1 ora o più è un'occasione, anche nei giorni di pallavolo (la sera allena, non si allena). Non lasciare un giorno con molto tempo libero a riposo se ci sono ancora sedute da collocare e la readiness lo permette; metti il riposo nei giorni pieni. Nel campo «quando» scrivi la finestra precisa (es. «15:00–16:00, prima della pallavolo»).
+- Se ci sono le zone di corsa, ogni corsa indica ritmo e FC per zona e i minuti in ciascuna (es. «10' Z1, 25' Z2 a 6'20"–6'50"/km, 5' Z1»). Tieni conto del carico (rapporto acuto/cronico): sopra 1,3 non aumentare, sopra 1,5 alleggerisci.
 - Ogni giorno: tipo, titolo specifico (es. «Gambe + potenza», «Corsa progressiva 45'», «Parte alta + core», «Riposo attivo: camminata con Sofia»), durata, intensità, quando farla in base alle finestre libere, una nota breve sul perché.`;
 const WEEK_TOOL = {
   name: 'piano_settimana', description: 'Registra il piano di allenamento dei prossimi 7 giorni.',

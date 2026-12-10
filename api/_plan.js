@@ -71,7 +71,7 @@ export function planContext(k) {
   const next = WEEKS[w.n] ? ` Settimana prossima: ${WEEKS[w.n].fase}, lungo ${WEEKS[w.n].l}.` : '';
   return head + `\nPreparazione mezza: settimana ${w.n} di ${w.tot} (${w.fase}), ${w.giorniAllaGara} giorni alla gara. Volume indicativo ${w.km} km. ` +
     `Sedute della settimana: corsa di qualità «${w.q}»; corsa facile «${w.e}»; lungo «${w.l}»; forza: ${w.f}.` + (w.nota ? ` Nota: ${w.nota}` : '') + next +
-    `\nModello: mar Forza A, mer qualità, ven facile + core, sab Forza B, dom lungo (lun/gio pallavolo = lavoro). Si può spostare in base all'agenda, ma qualità e lungo mai in giorni consecutivi e mai gambe pesanti il giorno prima della qualità o del lungo.`;
+    `\nModello: mar Forza A, mer qualità, ven facile + core, sab Forza B, dom lungo (lun/gio sera allena la pallavolo: la sera no, ma un pomeriggio libero si può usare). Si può spostare in base all'agenda, ma qualità e lungo mai in giorni consecutivi e mai gambe pesanti il giorno prima della qualità o del lungo.`;
 }
 
 export const ADAPT = `Adattamento HRV della corsa: verde+ = seduta come da piano (sulla qualità puoi aggiungere 1 ripetizione); verde = come da piano; giallo = la qualità diventa corsa facile di pari durata o -20%, il lungo -25% tutto facile; rosso = niente corsa, camminata 30' + mobilità, e la seduta saltata NON si recupera ammassandola. Se in una settimana ci sono 2 o più giorni gialli/rossi, togli la qualità e tieni il lungo accorciato. Il lungo è la seduta più importante: spostalo di un giorno piuttosto che saltarlo.`;
