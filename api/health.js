@@ -259,7 +259,7 @@ function finish(acc) {
 // { fonte:"comando-rapido", data:"2026-12-09", hrv_mattino, hrv_notte:[…] o "42\n45", fc_riposo, fc_sonno, resp,
 //   sonno_ore | sonno_min, profondo_min, rem_min, sveglio_min, inizio_sonno, fine_sonno, passi, kcal, esercizio_min,
 //   allenamenti:[{tipo, data, durata_min, km, fc_media}] }  — numeri anche come testo con la virgola ("45,3 ms")
-const SC_KEYS = ['hrv_mattino', 'hrv_notte', 'fc_riposo', 'fc_sonno', 'sonno_ore', 'sonno_min', 'hrv_v', 'sonno_v'];
+const SC_KEYS = ['minuti', 'hrv_mattino', 'hrv_notte', 'fc_riposo', 'fc_sonno', 'sonno_ore', 'sonno_min', 'hrv_v', 'sonno_v'];
 const isShortcut = b => b && typeof b === 'object' && !Array.isArray(b) && (/comando|shortcut/i.test(String(b.fonte || b.source || '')) || SC_KEYS.some(k => b[k] != null));
 const nums = v => {
   if (v == null || v === '') return [];
@@ -382,7 +382,25 @@ function parseShortcutV2(b, seen) {
   return out;
 }
 
+// ---- Comando «Allenamento fatto» (parte a fine allenamento sul Watch) ----
+// { fonte:"allenamento", tipo, minuti, fatica, fc_v/fc_i, dist_v/dist_i, inviato }
+function parseWorkout(b, seen) {
+  const end = tms(b.inviato) || Date.now(), min = Math.round(one(b.minuti) || 0), rpe = Math.round(one(b.fatica) || 0);
+  if (!(min > 0 && min < 600)) { seen.errore = 'minuti mancanti'; return {}; }
+  const start = end - min * 60000 - 3 * 60000; // 3' di margine per il salvataggio sul Watch
+  const hr = pairs(b.fc_v, b.fc_i).filter(x => x.t >= start && x.t <= end + 60000 && x.v > 40 && x.v < 220).map(x => x.v);
+  const km = pairs(b.dist_v, b.dist_i).filter(x => x.t >= start - 60000 && x.t <= end + 60000).reduce((a, x) => a + (x.v > 100 ? x.v / 1000 : x.v), 0);
+  const tt = String(b.tipo || '').trim();
+  const tipo = /cors|run|^c$/i.test(tt) ? 'corsa' : /forz|strength|pesi|^f$/i.test(tt) ? 'forza' : 'altro';
+  const lg = { tipo, min, rpe: rpe >= 1 && rpe <= 10 ? rpe : 5, at: end, fonte: 'watch' };
+  if (hr.length >= 3) { lg.hr = Math.round(hr.reduce((a, c) => a + c, 0) / hr.length); lg.hrMax = Math.round(Math.max(...hr)); }
+  if (km > 0.2) lg.km = Math.round(km * 100) / 100;
+  seen.allenamento = { tipo, min, campioni_fc: hr.length, km: lg.km || 0 };
+  return { [romeKey(end)]: { wlog: [lg] } };
+}
+
 function parseShortcut(b, seen) {
+  if (/allenamento/i.test(String(b.fonte || ''))) return parseWorkout(b, seen);
   if (/v[23]/.test(String(b.fonte || '')) || b.hrv_i != null || b.sonno_i != null || b.scor_i != null) return parseShortcutV2(b, seen);
   const today = romeNow().key;
   const k = dayOf(b.data || b.date) || today;
@@ -507,7 +525,9 @@ export default async function handler(req, res) {
         const [old] = await redis(conf, [['HMGET', KEY, ...keys]]);
         keys.forEach((k, i) => {
           let prev = {}; try { prev = JSON.parse(old.result[i] || '{}'); } catch {}
-          cmds.push(['HSET', KEY, k, JSON.stringify({ ...prev, ...incoming[k] })]);
+          const inc = incoming[k];
+          if (inc.wlog && prev.wlog) inc.wlog = [...prev.wlog.filter(x => !inc.wlog.some(y => Math.abs(y.at - x.at) < 120000)), ...inc.wlog].slice(-6);
+          cmds.push(['HSET', KEY, k, JSON.stringify({ ...prev, ...inc })]);
         });
         cmds.push(['SET', 'health:updated', String(Date.now())]);
       }
