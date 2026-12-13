@@ -747,7 +747,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     return l.length>=3 ? l.reduce(function(s,x){return s+x;},0)/l.length : null;
   }
   function readiness(d){
-    var h=hOf(d); if(!h||(h.hrv==null&&h.rhr==null)) return null;
+    var h=hOf(d);
+    if((!h||(h.hrv==null&&h.rhr==null)) && key(d)===key(today())){ var ry=readiness(addDays(d,-1)); if(ry){ ry.ieri=true; return ry; } return null; }
+    if(!h||(h.hrv==null&&h.rhr==null)) return null;
     var bh=baseline(d,"hrv"), br=baseline(d,"rhr");
     var hr = (h.hrv!=null&&bh) ? h.hrv/bh : null;
     var rd = (h.rhr!=null&&br) ? h.rhr-br : null;
@@ -982,6 +984,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
         '<div class="stats">'+s1+s2+s3+'</div><div class="small muted">'+esc(note)+((rdy.A||rdy.bh)?' Media 7 giorni: HRV '+Math.round(rdy.A?rdy.A.base7:rdy.bh)+(rdy.br?', FC '+Math.round(rdy.br):'')+'.':'')+'</div>'+
         (H.wk&&H.wk.length?'<div class="small">Allenamenti registrati: '+esc(H.wk.join(", "))+'</div>':'')+runLine+
         '<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
+      if(rdy.ieri) rc.insertAdjacentHTML("afterbegin",'<div class="small" style="color:#FFC857;margin-bottom:6px">Stamattina non sono arrivati dati: uso quelli di ieri. Avvia Coach e tocca Aggiorna.</div>');
     }
 
     var lc=document.getElementById("loadcard"); if(!lc){ lc=document.createElement("section"); lc.className="card"; lc.id="loadcard"; rc.parentNode.insertBefore(lc, rc.nextSibling); }
@@ -1318,16 +1321,19 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var a=0,c=0,days=0; for(var i=0;i<28;i++){ var l=loadOf(key(addDays(d,-i))); if(i<7) a+=l; c+=l; if(entries[key(addDays(d,-i))]) days++; }
     var cw=c/4, ratio = cw>0 ? a/cw : null;
     var lvl = ratio==null ? "none" : ratio<0.8 ? "basso" : ratio<=1.3 ? "ok" : ratio<=1.5 ? "alto" : "rischio";
-    return {acuto:Math.round(a), cronico:Math.round(cw), ratio:ratio, lvl:lvl, days:days};
+    // storico troppo corto: il cronico è sottostimato, niente allarmi
+    var first=null; for(var j=27;j>=0;j--){ if(loadOf(key(addDays(d,-j)))>0){ first=j; break; } }
+    if(first!=null && first<21 && lvl!=="none") lvl="costruzione";
+    return {acuto:Math.round(a), cronico:Math.round(cw), ratio:ratio, lvl:lvl, days:days, storico:first};
   }
-  var LOADLBL={basso:["Carico in calo","Stai facendo meno del solito: se stai bene puoi aggiungere."],ok:["Carico in equilibrio","Stai lavorando nella zona giusta."],alto:["Carico in salita","Settimana più pesante del solito: guarda l'HRV prima di aggiungere."],rischio:["Carico troppo alto","Hai aumentato troppo in fretta: scarica qualche giorno."],none:["Carico","Registra le sedute per vedere carico acuto e cronico."]};
+  var LOADLBL={basso:["Carico in calo","Stai facendo meno del solito: se stai bene puoi aggiungere."],ok:["Carico in equilibrio","Stai lavorando nella zona giusta."],alto:["Carico in salita","Settimana più pesante del solito: guarda l'HRV prima di aggiungere."],rischio:["Carico troppo alto","Hai aumentato troppo in fretta: scarica qualche giorno."],none:["Carico","Registra le sedute per vedere carico acuto e cronico."],costruzione:["Carico in costruzione","Servono 3 settimane di sedute registrate perché il rapporto sia affidabile: per ora contano HRV e sonno."]};
   function loadHTML(d){
     var L=loadStats(d), lb=LOADLBL[L.lvl];
     return '<div class="label">Carico di allenamento</div><h2>'+lb[0]+'</h2><div class="stats"><div class="stat"><b>'+L.acuto+'</b><span class="small muted">acuto · 7 gg</span></div><div class="stat"><b>'+L.cronico+'</b><span class="small muted">cronico · media sett.</span></div><div class="stat"><b>'+(L.ratio!=null?L.ratio.toFixed(2):"—")+'</b><span class="small muted">rapporto</span></div></div><div class="small muted">'+esc(lb[1])+' Carico = minuti × fatica (1–10). Zona sicura del rapporto: 0,8–1,3.</div>';
   }
   function logLine(lg){
     var p = lg.km&&lg.min ? lg.min*60/lg.km : null, z=lg.tipo==="corsa"?zoneOfRun(lg):null;
-    return (lg.tipo==="corsa"?"Corsa":lg.tipo==="forza"?"Forza":"Altro")+" "+lg.min+"'"+(lg.km?" · "+String(lg.km).replace(".",",")+" km":"")+(p?" · "+secTxt(p)+"/km":"")+(lg.hr?" · FC "+lg.hr:"")+(z?" ("+z+")":"")+" · fatica "+lg.rpe+"/10 · carico "+(lg.min*lg.rpe);
+    return (lg.tipo==="corsa"?"Corsa":lg.tipo==="forza"?"Forza":"Altro")+" "+lg.min+"'"+(lg.km?" · "+String(lg.km).replace(".",",")+" km":"")+(p&&p<900?" · "+secTxt(p)+"/km":"")+(lg.parziale?" · km incompleti, correggi con Modifica":"")+(lg.hr?" · FC "+lg.hr:"")+(z?" ("+z+")":"")+" · fatica "+lg.rpe+"/10 · carico "+(lg.min*lg.rpe);
   }
   function logFormHTML(e, p){
     var wl=(e.h&&e.h.wlog)||[];

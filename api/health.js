@@ -365,8 +365,9 @@ function parseShortcutV2(b, seen) {
   if (rs.length) { h.resp = r1(rs.reduce((a, c) => a + c, 0) / rs.length); seen.resp = rs.length; }
   // km di camminata+corsa e minuti di esercizio, sommati per giorno (oggi e ieri)
   const out = {};
-  for (const [key, field, f] of [['dist', 'km', v => v > 100 ? v / 1000 : v], ['ex', 'ex', v => v]]) {
-    const pr = pairs(b[key + '_v'], b[key + '_i']); if (!pr.length) continue;
+  for (const [key, field, f] of [['dist', 'km', v => v], ['ex', 'ex', v => v]]) {
+    let pr = pairs(b[key + '_v'], b[key + '_i']); if (!pr.length) continue;
+    if (key === 'dist') { const raw = lines(b.dist_v); const unit = raw.find(x => /[a-z]/i.test(x)) || ''; const inM = /\bm\b|metri/i.test(unit) && !/km/i.test(unit); const med = median(pr.map(x => x.v)); pr = pr.map(x => ({ ...x, v: inM || (!/km/i.test(unit) && med > 50) ? x.v / 1000 : x.v })); }
     const by = {}; for (const x of pr) { const d = romeKey(x.t); by[d] = (by[d] || 0) + f(x.v); }
     for (const d of Object.keys(by).sort().slice(-2)) (out[d] ||= {})[field] = field === 'km' ? r1(by[d]) : Math.round(by[d]);
     seen[key] = pr.length;
@@ -389,13 +390,22 @@ function parseWorkout(b, seen) {
   if (!(min > 0 && min < 600)) { seen.errore = 'minuti mancanti'; return {}; }
   const start = end - min * 60000 - 3 * 60000; // 3' di margine per il salvataggio sul Watch
   const hr = pairs(b.fc_v, b.fc_i).filter(x => x.t >= start && x.t <= end + 60000 && x.v > 40 && x.v < 220).map(x => x.v);
-  const km = pairs(b.dist_v, b.dist_i).filter(x => x.t >= start - 60000 && x.t <= end + 60000).reduce((a, x) => a + (x.v > 100 ? x.v / 1000 : x.v), 0);
+  // distanza: il Watch scrive pezzi brevi; l'unità può arrivare come «12 m» o «0,012 km»
+  const dv = lines(b.dist_v), di = lines(b.dist_i), dp = [];
+  for (let i = 0; i < Math.min(dv.length, di.length); i++) { const n = num1(dv[i]), t = tms(di[i]); if (n == null || t == null) continue;
+    const kmv = /km/i.test(dv[i]) ? n : /\bm\b|metri|\bmi\b/i.test(dv[i]) ? (/\bmi\b/i.test(dv[i]) ? n * 1.609 : n / 1000) : (n > 50 ? n / 1000 : n); dp.push({ v: kmv, t }); }
+  const dIn = dp.filter(x => x.t >= start - 60000 && x.t <= end + 60000);
+  const km = dIn.reduce((a, x) => a + x.v, 0);
+  // se il campione più vecchio ricevuto è dentro l'allenamento, il limite del comando ha tagliato l'inizio
+  const oldestD = dp.length ? Math.min(...dp.map(x => x.t)) : null, hp = pairs(b.fc_v, b.fc_i), oldestH = hp.length ? Math.min(...hp.map(x => x.t)) : null;
+  const tagliato = (oldestD != null && oldestD > start + 5 * 60000 && dIn.length) || (oldestH != null && oldestH > start + 5 * 60000);
   const tt = String(b.tipo || '').trim();
   const tipo = /cors|run|^c$/i.test(tt) ? 'corsa' : /forz|strength|pesi|^f$/i.test(tt) ? 'forza' : 'altro';
   const lg = { tipo, min, rpe: rpe >= 1 && rpe <= 10 ? rpe : 5, at: end, fonte: 'watch' };
   if (hr.length >= 3) { lg.hr = Math.round(hr.reduce((a, c) => a + c, 0) / hr.length); lg.hrMax = Math.round(Math.max(...hr)); }
   if (km > 0.2) lg.km = Math.round(km * 100) / 100;
-  seen.allenamento = { tipo, min, campioni_fc: hr.length, km: lg.km || 0 };
+  if (tagliato) lg.parziale = true;
+  seen.allenamento = { tipo, min, campioni_fc: hr.length, km: lg.km || 0, incompleto: !!tagliato };
   return { [romeKey(end)]: { wlog: [lg] } };
 }
 
