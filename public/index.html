@@ -1078,7 +1078,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   }
   function renderStorico(){
     var t=today(), wi=weekInfo();
-    var lc2=document.getElementById("loadcard2"); if(lc2){ var rows2=""; for(var j=13;j>=0;j--){ var dj=addDays(t,-j), ej=entries[key(dj)]; if(ej&&!ej.log&&ej.h&&ej.h.wlog&&ej.h.wlog.length) rows2+='<div class="ev"><time>'+cap(GIORNI[dj.getDay()]).slice(0,3)+' '+dj.getDate()+'</time><div><span class="s">'+esc(ej.h.wlog.map(logLine).join(" + "))+' · Watch</span></div></div>'; if(ej&&ej.log) rows2+='<div class="ev"><time>'+cap(GIORNI[dj.getDay()]).slice(0,3)+' '+dj.getDate()+'</time><div><span class="s">'+esc(logLine(ej.log))+'</span></div></div>'; }
+    var lc2=document.getElementById("loadcard2"); if(lc2){ var rows2=""; for(var j=13;j>=0;j--){ var dj=addDays(t,-j), ej=entries[key(dj)]; if(ej&&!ej.log&&ej.h&&ej.h.wlog&&ej.h.wlog.length) rows2+='<div class="ev"><time>'+cap(GIORNI[dj.getDay()]).slice(0,3)+' '+dj.getDate()+'</time><div><span class="s">'+esc(ej.h.wlog.map(logLine).join(" + "))+' · '+(ej.h.wlog.some(function(x){return x.fonte==="salute";})?"Salute":"Watch")+'</span></div></div>'; if(ej&&ej.log) rows2+='<div class="ev"><time>'+cap(GIORNI[dj.getDay()]).slice(0,3)+' '+dj.getDate()+'</time><div><span class="s">'+esc(logLine(ej.log))+'</span></div></div>'; }
       lc2.innerHTML=loadHTML(t)+(rows2?'<div class="label" style="margin-top:8px">Sedute registrate · 14 giorni</div><div class="agenda">'+rows2+'</div>':''); }
     renderRunCard();
     document.getElementById("stats").innerHTML=
@@ -1333,7 +1333,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   }
   function logLine(lg){
     var p = lg.km&&lg.min ? lg.min*60/lg.km : null, z=lg.tipo==="corsa"?zoneOfRun(lg):null;
-    return (lg.tipo==="corsa"?"Corsa":lg.tipo==="forza"?"Forza":"Altro")+" "+lg.min+"'"+(lg.km?" · "+String(lg.km).replace(".",",")+" km":"")+(p&&p<900?" · "+secTxt(p)+"/km":"")+(lg.parziale?" · km incompleti, correggi con Modifica":"")+(lg.hr?" · FC "+lg.hr:"")+(z?" ("+z+")":"")+" · fatica "+lg.rpe+"/10 · carico "+(lg.min*lg.rpe);
+    return (lg.tipo==="corsa"?"Corsa":lg.tipo==="forza"?"Forza":"Altro")+" "+lg.min+"'"+(lg.km?" · "+String(lg.km).replace(".",",")+" km":"")+(p&&p<900?" · "+secTxt(p)+"/km":"")+(lg.parziale?" · km incompleti, correggi con Modifica":"")+(lg.hr?" · FC "+lg.hr:"")+(z?" ("+z+")":"")+" · fatica "+lg.rpe+"/10"+(lg.rpeStimata?" (stimata)":"")+" · carico "+(lg.min*lg.rpe);
   }
   function logFormHTML(e, p){
     var wl=(e.h&&e.h.wlog)||[];
