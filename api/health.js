@@ -10,6 +10,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { syncStrava } from './_strava.js';
 import { sendAll } from './push.js';
 import { romeNow, morningMessage } from './_logic.js';
+import SEED from './_seed.js';
 
 const TOKEN_SHA256 = '2916d9ceea0915f537ac06c396e8c62ac60a48adddfe002a90d66fc4f9813e25';
 const KEY = 'health:days';
@@ -472,6 +473,36 @@ async function readRaw(req) {
   });
 }
 
+// ---- Storico importato (api/_seed.js): unito una volta per versione ----
+// I valori di Salute sostituiscono sonno, HRV notturna, FC; gli allenamenti di Salute sostituiscono quelli del comando
+// registrati nello stesso orario (più precisi), tenendo la fatica scritta a mano.
+export function mergeSeedDay(prev, inc) {
+  const out = { ...prev };
+  for (const [k, v] of Object.entries(inc)) if (k !== 'wlog') out[k] = v;
+  if (inc.wlog) {
+    let old = prev.wlog || [];
+    const logs = inc.wlog.map(s => {
+      const from = s.at - s.min * 60000 - 15 * 60000, to = s.at + 15 * 60000;
+      const same = old.filter(x => x.at >= from && x.at <= to);
+      old = old.filter(x => !(x.at >= from && x.at <= to));
+      const mine = same.find(x => x.rpe && !x.rpeStimata);
+      return mine ? { ...s, rpe: mine.rpe, rpeStimata: false } : s;
+    });
+    out.wlog = [...old, ...logs].sort((a, b) => a.at - b.at).slice(-6);
+  }
+  return out;
+}
+async function applySeed(conf) {
+  const [v] = await redis(conf, [['GET', 'seed:versione']]);
+  if (v.result === SEED.versione) return null;
+  const keys = Object.keys(SEED.giorni);
+  const [old] = await redis(conf, [['HMGET', KEY, ...keys]]);
+  const cmds = keys.map((k, i) => { let prev = {}; try { prev = JSON.parse(old.result[i] || '{}'); } catch {} return ['HSET', KEY, k, JSON.stringify(mergeSeedDay(prev, SEED.giorni[k]))]; });
+  cmds.push(['SET', 'seed:versione', SEED.versione], ['SET', 'health:updated', String(Date.now())]);
+  await redis(conf, cmds);
+  return keys.length;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   // Controllo pubblico senza dati: https://<app>/api/health?check=1
@@ -508,6 +539,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       // corse di Strava: importate al massimo ogni 20 minuti, mai bloccanti
       let strava = null; try { strava = await syncStrava(conf); } catch (e) { strava = { errore: e.message }; }
+      let importati = null; try { importati = await applySeed(conf); } catch (e) { importati = 'errore: ' + e.message; }
       const n = Math.min(120, Math.max(1, parseInt(req.query.days, 10) || 35));
       const keys = []; const t = new Date();
       for (let i = 0; i < n; i++) { const d = new Date(t); d.setDate(t.getDate() - i); keys.push(d.toISOString().slice(0, 10)); }
@@ -516,7 +548,7 @@ export default async function handler(req, res) {
       const days = {};
       (vals.result || []).forEach((v, i) => { if (v) { try { days[keys[i]] = JSON.parse(v); } catch {} } });
       let last = null; try { last = lp.result ? JSON.parse(lp.result) : null; } catch {}
-      return res.status(200).json({ days, updated: meta.result ? +meta.result : null, last, strava });
+      return res.status(200).json({ days, updated: meta.result ? +meta.result : null, last, strava, importati });
     }
 
     if (req.method === 'POST') {
