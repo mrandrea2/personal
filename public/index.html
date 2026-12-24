@@ -167,6 +167,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 .ev b{display:block;font-weight:700}
 .ev .s{font-size:14px;color:var(--muted)}
 .ev.past{opacity:.45}
+.chks{display:flex;flex-direction:column;gap:2px}
+.chk{display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid rgba(255,255,255,.12)}
+.chk>span{display:flex;flex-direction:column;gap:2px}
+.chk .cn{font-weight:600}
+.chk .cv{text-align:right;font-weight:700;white-space:nowrap}
 .ev .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,.28)}
 .ev .det ul{margin:4px 0;padding-left:18px}
 .ev.nowev{outline:2px solid var(--gold)}
@@ -728,7 +733,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   function syncToken(){ try{ return localStorage.getItem(LST)||""; }catch(e){ return ""; } }
   async function syncHealth(force){
     var tk=syncToken(); if(!tk||syncing) return;
-    if(!force && hmeta && hmeta.synced && Date.now()-hmeta.synced<10*60*1000) return;
+    if(!force && hmeta && hmeta.synced && Date.now()-hmeta.synced<60*1000) return;
     syncing=true; var st=document.getElementById("hstatus");
     try{
       var r=await fetch("/api/health?days=120",{headers:{authorization:"Bearer "+tk},cache:"no-store"});
@@ -784,12 +789,12 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   function loadMin(h){ if(!h) return null; if(h.ex!=null) return h.ex; if(h.wk&&h.wk.length){ var m=0; h.wk.forEach(function(w){ var x=String(w).match(/(\d+)'/); if(x) m+=+x[1]; }); return m; } return null; }
   // HRV di riferimento: la misura standard del mattino (Respira 1') quando ci sono almeno 5 giorni negli ultimi 14,
   // altrimenti l'HRV notturna. Le due serie non si mescolano nella stessa linea di base.
-  function hrvField(d){ var h=hOf(d)||{}, n=seriesOf(d,"hrvAM",0,13).length; return h.hrvAM!=null && n>=5 ? "hrvAM" : "hrv"; }
+  function hrvField(d){ var h=hOf(d)||{}, n=seriesOf(d,"hrvMat",0,13).length; return h.hrvMat!=null && n>=5 ? "hrvMat" : "hrv"; }
   function analysis(d){
     var F=hrvField(d), h=hOf(d); if(!h||h[F]==null) return null;
     var lnT=Math.log(h[F]), l7=seriesOf(d,F,0,6), ref=seriesOf(d,F,1,60);
     if(l7.length<3) return null;
-    var ln7=l7.map(Math.log), base=meanOf(ln7), A={h:h, F:F, today:h[F], base7:Math.exp(base), n:ref.length, amDays:seriesOf(d,"hrvAM",0,13).length};
+    var ln7=l7.map(Math.log), base=meanOf(ln7), A={h:h, F:F, today:h[F], base7:Math.exp(base), n:ref.length, amDays:seriesOf(d,"hrvMat",0,13).length};
     if(ref.length>=10){
       var lr=ref.map(Math.log), m=meanOf(lr), sd=sdOf(lr)||0.05;
       A.m=m; A.sd=sd; A.lo=Math.exp(m-0.5*sd); A.hi=Math.exp(m+0.5*sd); A.z=(lnT-m)/sd;
@@ -831,12 +836,12 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   var ZLAB={push:"Ben recuperato: segui il piano",green:"Recupero normale: segui il piano",yellow:"Riduci l'intensità",red:"Giornata di recupero"};
   function interpret(A){
     var t=[];
-    t.push(A.F==="hrvAM" ? "HRV di riferimento: la misura del mattino con Respira 1' ("+A.amDays+" giorni nelle ultime 2 settimane)." : "HRV di riferimento: quella notturna"+(A.amDays?" (misure del mattino: "+A.amDays+" su 5 necessarie per passare a quelle)":"")+".");
+    t.push(A.F==="hrvMat" ? "HRV di riferimento: la misura del mattino con Respira 1' ("+A.amDays+" giorni nelle ultime 2 settimane)." : "HRV di riferimento: quella notturna"+(A.amDays?" (misure del mattino: "+A.amDays+" su 5 necessarie per passare a quelle)":"")+".");
     if(A.hrSleepDelta!=null && Math.abs(A.hrSleepDelta)>=3) t.push("FC media nel sonno "+(A.hrSleepDelta>0?"+":"")+Math.round(A.hrSleepDelta)+" sulla tua media: "+(A.hrSleepDelta>0?"notte meno rigenerante del solito.":"notte rigenerante."));
     if(A.baseState==="sotto") t.push("La tua linea di base HRV (media 7 giorni, "+Math.round(A.base7)+" ms) è sotto il tuo range normale ("+Math.round(A.lo)+"–"+Math.round(A.hi)+" ms): fatica o stress si stanno accumulando da qualche giorno.");
     else if(A.baseState==="sopra") t.push("La linea di base HRV ("+Math.round(A.base7)+" ms) è sopra il tuo range normale: stai assorbendo bene il carico.");
     else if(A.baseState) t.push("Linea di base HRV stabile ("+Math.round(A.base7)+" ms), dentro il tuo range normale ("+Math.round(A.lo)+"–"+Math.round(A.hi)+" ms).");
-    if(A.hrvOnly) t.push("Solo l'HRV è basso, mentre sonno e FC a riposo sono a posto: dopo un allenamento duro è normale. Ti puoi allenare, cambiando tipo di lavoro rispetto a ieri.");
+    if(A.hrvOnly) t.push("Solo l'HRV è basso, mentre sonno e FC a riposo sono a posto: dopo un allenamento duro è normale. La seduta resta quella del piano.");
     if(A.z!=null){ if(A.z<-1) t.push("Il valore di oggi ("+Math.round(A.today)+" ms) è nettamente sotto la tua norma: notte difficile o sistema nervoso sotto carico."); else if(A.z>1) t.push("Il valore di oggi ("+Math.round(A.today)+" ms) è sopra la tua norma: buon recupero."); }
     if(A.cv!=null){ if(A.cv>25) t.push("HRV molto variabile in settimana (CV "+Math.round(A.cv)+"%): segnale di instabilità, spesso sonno irregolare o carico concentrato in pochi giorni."); else if(A.cv<12) t.push("HRV regolare in settimana (CV "+Math.round(A.cv)+"%)."); }
     if(A.trend!=null && Math.abs(A.trend)>=5) t.push("Trend: ultimi 7 giorni "+(A.trend>0?"+":"")+Math.round(A.trend)+"% rispetto alle ultime 4 settimane.");
@@ -887,6 +892,16 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   }
 
   // ---------- OGGI ----------
+  // ---------- CONTROLLI NELLA GIORNATA ----------
+  function passatiDi(d){ var l=[]; for(var i=1;i<=42;i++) l.push(hOf(addDays(d,-i))); return l; }
+  function rigaControllo(c){
+    return '<div class="chk"><b>'+c.ora+'</b><span><span class="cn">'+esc(c.nome)+'</span>'+(c.nota?'<span class="small muted">'+esc(c.nota)+'</span>':'')+'</span><span class="cv">'+(c.hrv?'HRV '+Math.round(c.hrv):'<span class="muted">HRV —</span>')+(c.fc?'<span class="small muted">FC '+c.fc+'</span>':'')+'</span></div>';
+  }
+  function controlliHTML(d){
+    var l=MOTORE.controlli(hOf(d),passatiDi(d)), isT=key(d)===key(today());
+    if(!l.length) return isT?'<div class="small muted">Controllo in qualsiasi momento: 1 minuto di Respira sul Watch, poi il comando Coach.</div>':'';
+    return '<div class="chks"><div class="label">Controlli '+(isT?'di oggi':'del giorno')+'</div>'+l.map(rigaControllo).join("")+'<div class="small muted">Servono a confrontarti prima e dopo. Il recupero di oggi resta quello calcolato al mattino.</div></div>';
+  }
   // ---------- SCHEDA DI OGGI ----------
   function righeSeduta(s){
     if(s.tipo==="corsa"&&s.passi) return MOTORE.descrivi(s.passi);
@@ -996,17 +1011,17 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
         : "Al mattino importa il CSV di Health Auto Export: HRV, FC a riposo e sonno decidono quanto spingere oggi.";
       rc.innerHTML='<div class="label">Readiness</div><h2>'+ttl+'</h2><div class="small muted">'+txt+'</div>'+runLine+'<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
     } else {
-      var H=rdy.h, hv=rdy.A?rdy.A.today:H.hrv, hrr=rdy.A?rdy.A.today/rdy.A.base7:rdy.hr, s1='<div class="stat"><b>'+(hv!=null?Math.round(hv):"—")+'</b><span class="small muted">HRV '+(rdy.A&&rdy.A.F==="hrvAM"?"mattino":"notte")+(hrr!=null?' · <span class="'+(hrr>=1?"up":"down")+'">'+pctTxt(hrr)+'</span>':'')+'</span></div>';
+      var H=rdy.h, hv=rdy.A?rdy.A.today:H.hrv, hrr=rdy.A?rdy.A.today/rdy.A.base7:rdy.hr, s1='<div class="stat"><b>'+(hv!=null?Math.round(hv):"—")+'</b><span class="small muted">HRV '+(rdy.A&&rdy.A.F==="hrvMat"?"mattino":"notte")+(hrr!=null?' · <span class="'+(hrr>=1?"up":"down")+'">'+pctTxt(hrr)+'</span>':'')+'</span></div>';
       var s2='<div class="stat"><b>'+(H.rhr!=null?H.rhr:"—")+'</b><span class="small muted">FC riposo'+(rdy.rd!=null?' · <span class="'+(rdy.rd<=0?"up":"down")+'">'+(rdy.rd>0?"+":"")+Math.round(rdy.rd)+'</span>':(isT?' · in giornata':''))+'</span></div>';
       var s3='<div class="stat"><b>'+(H.sleep!=null?hm(H.sleep):"—")+'</b><span class="small muted">sonno'+(H.awake!=null?' · '+H.awake+"' sveglio":'')+(H.hrSleep!=null?' · FC sonno '+H.hrSleep:'')+'</span></div>';
-      var note = rdy.A&&rdy.A.hrvOnly ? "Solo l'HRV è basso: con sonno e FC a posto, dopo un giorno duro è normale. Allenati cambiando tipo di lavoro." : rdy.why.length ? cap(rdy.why.join(", "))+"." : "HRV e FC a riposo nella tua norma.";
+      var note = rdy.A&&rdy.A.hrvOnly ? "Solo l'HRV è basso: con sonno e FC a posto, dopo un giorno duro è normale. La seduta resta quella del piano." : rdy.why.length ? cap(rdy.why.join(", "))+"." : "HRV e FC a riposo nella tua norma.";
       if(H.sleep!=null && H.sleep<6 && lv!=="red") note+=" Notte spezzata: con Sofia è normale, conta di più come risponde il cuore.";
       rc.className="card ready "+lv;
       var AA=rdy.A, scoreTxt = AA ? '<div style="display:flex;align-items:baseline;gap:8px"><b style="font-family:var(--display);font-size:44px;line-height:1">'+AA.score+'</b><span class="small muted">/100 recupero · '+ZLAB[AA.zone]+'</span></div>' : '';
       rc.innerHTML='<div class="label">Readiness · Apple Salute</div><div class="lvl"><span class="dot"></span><h2>'+RLAB[lv][0]+(rdy.push?" +":"")+'</h2></div><div style="font-weight:600">'+(rdy.push?"Ben recuperato: fai la seduta del piano, senza aggiungere altro.":RLAB[lv][1])+'</div>'+scoreTxt+
         '<div class="stats">'+s1+s2+s3+'</div><div class="small muted">'+esc(note)+((rdy.A||rdy.bh)?' Media 7 giorni: HRV '+Math.round(rdy.A?rdy.A.base7:rdy.bh)+(rdy.br?', FC '+Math.round(rdy.br):'')+'.':'')+'</div>'+
         (H.wk&&H.wk.length?'<div class="small">Allenamenti registrati: '+esc(H.wk.join(", "))+'</div>':'')+runLine+
-        '<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
+        controlliHTML(current)+'<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
       if(rdy.ieri) rc.insertAdjacentHTML("afterbegin",'<div class="small" style="color:#FFC857;margin-bottom:6px">Stamattina non sono arrivati dati: uso quelli di ieri. Avvia Coach e tocca Aggiorna.</div>');
     }
 
@@ -1445,7 +1460,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     lines.push(hasCheckin(e) ? "Check-in di oggi: umore "+UMORE[e.umore-1]+" ("+e.umore+"/5), energia "+ENERGIA[e.energia-1]+" ("+e.energia+"/5), sonno circa "+e.sonno+" h"+""+"." : "Check-in di oggi non ancora fatto.");
     var AN=analysis(t);
     if(AN){
-      lines.push("HRV usata: "+(AN.F==="hrvAM"?"misura del mattino con Respira 1'":"notturna")+(AN.hrSleepDelta!=null?"; FC media nel sonno "+(AN.hrSleepDelta>0?"+":"")+Math.round(AN.hrSleepDelta)+" sulla media 28 gg":"")+".");
+      lines.push("HRV usata: "+(AN.F==="hrvMat"?"misura del mattino con Respira 1'":"notturna")+(AN.hrSleepDelta!=null?"; FC media nel sonno "+(AN.hrSleepDelta>0?"+":"")+Math.round(AN.hrSleepDelta)+" sulla media 28 gg":"")+".");
       lines.push("Analisi HRV (metodo ln HRV, base 7 gg vs range 60 gg ± 0,5 DS): punteggio recupero "+AN.score+"/100 ("+ZLAB[AN.zone]+"); HRV oggi "+Math.round(AN.today)+" ms, media 7 gg "+Math.round(AN.base7)+(AN.lo?", range normale "+Math.round(AN.lo)+"–"+Math.round(AN.hi)+" (linea di base "+AN.baseState+")":"")+(AN.cv!=null?", CV 7 gg "+Math.round(AN.cv)+"%":"")+(AN.trend!=null?", trend 7/28 gg "+Math.round(AN.trend)+"%":"")+(AN.rhrDelta!=null?", FC riposo "+(AN.rhrDelta>0?"+":"")+Math.round(AN.rhrDelta)+" sulla media 28 gg":"")+(AN.sleep7!=null?", sonno medio 7 gg "+hm(AN.sleep7):"")+(AN.debt!=null?", debito di sonno "+Math.round(AN.debt)+" h":"")+(AN.acwr!=null?", carico acuto/cronico "+AN.acwr.toFixed(2):"")+(AN.belowDays?", giorni sotto la norma in settimana: "+AN.belowDays:"")+".");
       var PR=prescribe(t,AN); if(PR.extra.length) lines.push("Note sul recupero: "+PR.extra.join(" "));
     }
@@ -1463,7 +1478,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     for(var i=6;i>=0;i--){
       var d=addDays(t,-i), x=entries[key(d)]; if(!x) continue;
       var parts=[]; if(x.c&&x.c.allen) parts.push("allenamento fatto"); if(x.peso) parts.push("peso "+x.peso+" kg"); if(x.passi) parts.push(x.passi+" passi"); if(x.sonno) parts.push("sonno "+x.sonno+" h"); if(x.energia) parts.push("energia "+x.energia+"/5"); if(x.umore) parts.push("umore "+x.umore+"/5");
-      if(x.h){ if(x.h.hrv!=null) parts.push("HRV notte "+Math.round(x.h.hrv)); if(x.h.hrvAM!=null) parts.push("HRV mattino "+Math.round(x.h.hrvAM)); if(x.h.hrSleep!=null) parts.push("FC sonno "+x.h.hrSleep); if(x.h.km!=null) parts.push(x.h.km+" km a piedi/corsa"); if(x.h.ex!=null) parts.push(x.h.ex+"' esercizio"); if(x.h.resp!=null) parts.push("respirazione "+x.h.resp); if(x.h.strava) parts.push("Strava: "+x.h.strava.map(actTxt).join(", ")); if(x.h.runs) parts.push("corse: "+x.h.runs.map(function(r){ return r.km+" km"+(r.pace?" a "+r.pace+"/km":"")+(r.hr?" FC "+r.hr:""); }).join(", ")); if(x.h.rhr!=null) parts.push("FC riposo "+x.h.rhr); if(x.h.sleep!=null) parts.push("sonno orologio "+hm(x.h.sleep)); if(x.h.ex!=null) parts.push(x.h.ex+"' esercizio"); if(x.h.wk) parts.push("allenamenti: "+x.h.wk.join(", ")); }
+      if(x.h){ if(x.h.hrv!=null) parts.push("HRV notte "+Math.round(x.h.hrv)); if(x.h.hrvMat!=null) parts.push("HRV mattino "+Math.round(x.h.hrvMat)); if(x.h.checks) parts.push("controlli in giornata: "+MOTORE.controlli(x.h).map(function(c){ return c.ora+" "+c.nome.toLowerCase()+(c.hrv?" HRV "+Math.round(c.hrv):"")+(c.fc?" FC "+c.fc:""); }).join("; ")); if(x.h.hrSleep!=null) parts.push("FC sonno "+x.h.hrSleep); if(x.h.km!=null) parts.push(x.h.km+" km a piedi/corsa"); if(x.h.ex!=null) parts.push(x.h.ex+"' esercizio"); if(x.h.resp!=null) parts.push("respirazione "+x.h.resp); if(x.h.strava) parts.push("Strava: "+x.h.strava.map(actTxt).join(", ")); if(x.h.runs) parts.push("corse: "+x.h.runs.map(function(r){ return r.km+" km"+(r.pace?" a "+r.pace+"/km":"")+(r.hr?" FC "+r.hr:""); }).join(", ")); if(x.h.rhr!=null) parts.push("FC riposo "+x.h.rhr); if(x.h.sleep!=null) parts.push("sonno orologio "+hm(x.h.sleep)); if(x.h.ex!=null) parts.push(x.h.ex+"' esercizio"); if(x.h.wk) parts.push("allenamenti: "+x.h.wk.join(", ")); }
       parts.push(Math.round(score(d)*100)+"% voci");
       lines.push("- "+GIORNI[d.getDay()]+" "+d.getDate()+": "+parts.join(", "));
     }

@@ -171,5 +171,41 @@
   function passoTxt(p) { return (p.nome || '') + ' ' + (p.km ? String(p.km).replace('.', ',') + ' km' : p.sec % 60 || p.sec < 60 ? (p.sec >= 60 ? mmss(p.sec) : p.sec + '"') : p.sec / 60 + "'") + (p.passo ? ' a ' + mmss(p.passo[0]) + '–' + mmss(p.passo[1]) + '/km' : p.fc ? ' sotto ' + p.fc[1] + ' battiti' : ''); }
   function descrivi(b) { return b.map(function (x) { return x.fuori ? passoTxt(x.fuori) : (x.ripeti > 1 ? x.ripeti + ' × (' : '') + x.passi.map(passoTxt).join(' + ') + (x.ripeti > 1 ? ')' : ''); }); }
 
-  G.MOTORE = { carico: carico, stato: stato, soglia: soglia, fasce: fasce, deriva: deriva, leggi: leggi, tettoKm: tettoKm, bersagli: bersagli, passiDaTesto: passiDaTesto, durataPassi: durataPassi, kmPassi: kmPassi, r1: r1, descrivi: descrivi, mmss: mmss, shift: shift };
+  // ---------- CONTROLLI NELLA GIORNATA (comando Coach) ----------
+  // Ogni controllo ha l'ora vera della misura: { t, hrv, fc }. Il nome si ricava dagli allenamenti registrati dal Watch,
+  // quindi si aggiorna da solo quando l'allenamento arriva dopo il controllo. Non entrano mai nel recupero del mattino.
+  var ORE3 = 3 * 3600000, ATT = { corsa: 'la corsa', forza: 'la forza' };
+  function oraRoma(t) { return new Date(t).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }); }
+  function tipoControllo(c, h) {
+    var w = ((h && h.wlog) || []).filter(function (x) { return x.at && x.min; }).map(function (x) { return { i: x.at - x.min * 60000, f: x.at, tipo: x.tipo }; }).sort(function (a, b) { return b.f - a.f; });
+    var dopo = w.filter(function (x) { return c.t >= x.f - 10 * 60000 && c.t > x.i + 5 * 60000 && c.t - x.f <= ORE3; })[0];
+    if (dopo) return { tipo: 'dopo', w: dopo, nome: 'Dopo ' + (ATT[dopo.tipo] || "l'allenamento") };
+    if (w.some(function (x) { return c.t > x.i && c.t < x.f; })) return { tipo: 'durante', nome: "Durante l'allenamento" };
+    if (h && h.hrvMatT && Math.abs(h.hrvMatT - c.t) < 30000) return { tipo: 'mattino', nome: 'Mattino' };
+    var pr = w.filter(function (x) { return x.i >= c.t - 60000 && x.i - c.t <= ORE3; }).pop();
+    if (pr) return { tipo: 'prima', w: pr, nome: 'Prima ' + (pr.tipo === 'corsa' ? 'della corsa' : pr.tipo === 'forza' ? 'della forza' : "dell'allenamento") };
+    return { tipo: 'libero', nome: 'Controllo' };
+  }
+  function perc(a, b) { var p = Math.round((a / b - 1) * 100); return (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p) + '%'; }
+  // h = dati del giorno; passati = giorni precedenti (dal più recente), per la media dello stesso tipo di controllo
+  function controlli(h, passati) {
+    var l = ((h && h.checks) || []).slice().sort(function (a, b) { return a.t - b.t; });
+    return l.map(function (c) {
+      var k = tipoControllo(c, h), o = { t: c.t, ora: oraRoma(c.t), hrv: c.hrv, fc: c.fc, tipo: k.tipo, nome: k.nome, nota: '' };
+      if (k.tipo === 'dopo') {
+        var p = l.filter(function (x) { return x.t <= k.w.i + 60000 && x.hrv; }).pop();
+        if (p && c.hrv) {
+          var r = c.hrv / p.hrv, f = c.fc && p.fc ? c.fc - p.fc : null;
+          o.nota = 'Rispetto alle ' + oraRoma(p.t) + ': HRV ' + perc(c.hrv, p.hrv) + (f != null ? ', FC ' + (f > 0 ? '+' : f < 0 ? '−' : '') + Math.abs(f) : '') + '. ' +
+            (r < 0.85 ? "Dopo uno sforzo è normale: conta quanto risale nelle ore dopo." : r <= 1.15 ? 'Differenza piccola: lo sforzo si vede poco.' : "Più alto di prima: da solo non vuol dire che hai già recuperato.");
+        } else if (c.hrv) o.nota = 'Dopo uno sforzo un HRV più basso è normale. Per il confronto fai un controllo anche prima.';
+      } else if ((k.tipo === 'prima' || k.tipo === 'libero') && c.hrv) {
+        var v = []; (passati || []).forEach(function (g) { if (g && g.checks) g.checks.forEach(function (x) { if (x.hrv && tipoControllo(x, g).tipo === k.tipo) v.push(x.hrv); }); });
+        if (v.length >= 4) { var m = v.reduce(function (a, b) { return a + b; }, 0) / v.length, q = c.hrv / m; o.nota = (q < 0.85 || q > 1.15 ? 'HRV ' + perc(c.hrv, m) + ' sulla tua media' : 'In linea con la tua media') + (k.tipo === 'prima' ? ' prima di allenarti' : ' dei controlli in giornata') + ' (' + Math.round(m) + ').'; }
+      }
+      return o;
+    });
+  }
+
+  G.MOTORE = { controlli: controlli, oraRoma: oraRoma, carico: carico, stato: stato, soglia: soglia, fasce: fasce, deriva: deriva, leggi: leggi, tettoKm: tettoKm, bersagli: bersagli, passiDaTesto: passiDaTesto, durataPassi: durataPassi, kmPassi: kmPassi, r1: r1, descrivi: descrivi, mmss: mmss, shift: shift };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

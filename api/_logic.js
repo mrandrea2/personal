@@ -19,8 +19,8 @@ const hm = h => { const t = Math.round(h * 60); return Math.floor(t / 60) + 'h' 
 // Le due serie non si mescolano mai nella stessa linea di base.
 export function hrvField(days, k) {
   const h = days[k] || {}; let n = 0;
-  for (let i = 0; i < 14; i++) { const x = days[shiftKey(k, -i)]; if (x && x.hrvAM != null) n++; }
-  return h.hrvAM != null && n >= 5 ? 'hrvAM' : 'hrv';
+  for (let i = 0; i < 14; i++) { const x = days[shiftKey(k, -i)]; if (x && x.hrvMat != null) n++; }
+  return h.hrvMat != null && n >= 5 ? 'hrvMat' : 'hrv';
 }
 export function analysis(days, k) {
   const F = hrvField(days, k), h = days[k]; if (!h || h[F] == null) return null;

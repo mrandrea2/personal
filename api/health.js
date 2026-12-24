@@ -10,6 +10,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { syncStrava } from './_strava.js';
 import { sendAll } from './push.js';
 import { romeNow, morningMessage } from './_logic.js';
+import '../public/motore.js';
 import SEED from './_seed.js';
 
 const TOKEN_SHA256 = '2916d9ceea0915f537ac06c396e8c62ac60a48adddfe002a90d66fc4f9813e25';
@@ -331,11 +332,13 @@ function parseShortcutV2(b, seen) {
     for (let i = 0; i < Math.min(sv.length, si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: 'sonno', a, e }); }
   }
   let w0 = null, w1 = null;
-  // tieni solo la notte più recente: segmenti collegati con buchi < 3 ore
+  // la notte: la sessione più lunga che finisce oggi e comincia tra le 19 e le 10 (buchi < 3 ore). Un pisolino non la sostituisce.
   if (sl.length) {
-    const srt = [...sl].sort((x, y) => y.e - x.e); let lo = srt[0].a; const keep = [srt[0]];
-    for (const x of srt.slice(1)) { if (x.e >= lo - 3 * 3600000) { keep.push(x); lo = Math.min(lo, x.a); } }
-    sl.length = 0; sl.push(...keep);
+    const gruppi = [];
+    for (const x of [...sl].sort((p, q) => p.a - q.a)) { const g = gruppi[gruppi.length - 1]; if (g && x.a - g.e < 3 * 3600000) { g.l.push(x); g.e = Math.max(g.e, x.e); } else gruppi.push({ l: [x], e: x.e }); }
+    const ore = g => unionMin(g.l.filter(x => !/letto|bed|svegli|awake/.test(x.l)).map(x => [x.a, x.e]));
+    const notti = gruppi.filter(g => { const hh = romeHour(new Date(g.l[0].a)); return romeKey(g.e) === k && (hh >= 19 || hh < 10); }).sort((p, q) => ore(q) - ore(p));
+    sl.length = 0; if (notti.length) sl.push(...notti[0].l);
   }
   if (sl.length) {
     const asleep = sl.filter(x => !/letto|bed|svegli|awake/.test(x.l));
@@ -351,19 +354,27 @@ function parseShortcutV2(b, seen) {
     if (deep) h.deep = Math.round(deep); if (rem) h.rem = Math.round(rem); if (awake || tot > 30) h.awake = Math.round(awake);
     h.sleepStart = romeHM(w0); h.sleepEnd = romeHM(w1);
   }
-  const inWin = x => w0 != null ? x.t >= w0 && x.t <= w1 : x.t >= now - 12 * 3600000;
-  const hrv = pairs(b.hrv_v, b.hrv_i).filter(x => x.v > 5 && x.v < 300);
+  const hrv = pairs(b.hrv_v, b.hrv_i).filter(x => x.v > 5 && x.v < 300 && x.t <= now + 60000);
+  const fcAll = pairs(b.fc_v, b.fc_i).filter(x => x.v > 25 && x.v < 220 && x.t <= now + 60000);
+  // controllo: la misura HRV più recente degli ultimi 30 minuti, con la SUA ora, e la FC di quel minuto
+  const m = hrv.filter(x => x.t >= now - 30 * 60000 && (w1 == null || x.t > w1)).sort((p, q) => q.t - p.t)[0];
+  const media = l => l.length ? Math.round(l.reduce((p, x) => p + x.v, 0) / l.length) : null;
+  const fcOra = media(fcAll.filter(x => x.t >= now - 5 * 60000));
+  if (m) { const c = { t: m.t, hrv: r1(m.v) }, f = media(fcAll.filter(x => Math.abs(x.t - m.t) <= 90000)) ?? fcOra; if (f) c.fc = f; h.checks = [c]; seen.controllo_ore = romeHM(m.t); }
+  else if (fcOra) h.checks = [{ t: now, fc: fcOra }];
+  // senza sonno registrato la notte è da mezzanotte alle 8, mai le ore del giorno
+  const inWin = x => w0 != null ? x.t >= w0 && x.t <= w1 : romeKey(x.t) === k && romeHour(new Date(x.t)) < 8 && !(m && x.t === m.t);
   const night = hrv.filter(inWin).map(x => x.v);
-  if (night.length) { h.hrv = r1(median(night)); seen.hrv_notte = night.length; }
-  // misura del mattino: la più recente dopo il risveglio e negli ultimi 30 minuti (Respira 1')
-  const am = hrv.filter(x => x.t <= now + 60000 && x.t >= now - 30 * 60000 && (w1 == null || x.t > w1)).sort((a, b2) => b2.t - a.t)[0];
-  if (am) { h.hrvAM = r1(am.v); seen.hrv_mattino = 1; }
+  if (night.length) { h.hrv = r1(median(night)); h.hrvN = night.length; seen.hrv_notte = night.length; }
+  // misura del mattino: solo se fatta davvero al mattino (4–11) ed entro 3 ore dal risveglio
+  if (m) { const hh = romeHour(new Date(m.t)); if (hh >= 4 && hh < 11 && (w1 == null || m.t - w1 <= 3 * 3600000)) { h.hrvMat = r1(m.v); h.hrvMatT = m.t; seen.hrv_mattino = 1; } }
   const fcr = pairs(b.fcr_v, b.fcr_i).filter(x => x.v > 25 && x.v < 120 && x.t >= now - 30 * 3600000).sort((a, b2) => b2.t - a.t)[0];
-  if (fcr) { h.rhr = Math.round(fcr.v); seen.fc_riposo = 1; }
-  const fc = pairs(b.fc_v, b.fc_i).filter(x => x.v > 25 && x.v < 200 && w0 != null && inWin(x)).map(x => x.v);
-  if (fc.length >= 5) { h.hrSleep = Math.round(fc.reduce((a, c) => a + c, 0) / fc.length); seen.fc_sonno = fc.length; }
+  if (fcr && (w1 != null || romeHour(new Date(now)) >= 4)) { h.rhr = Math.round(fcr.v); h.rhrK = romeKey(fcr.t); seen.fc_riposo = 1; }
+  const fcN = fcAll.filter(x => x.v < 200 && w0 != null && inWin(x)), fc = fcN.map(x => x.v);
+  // dopo un allenamento la lista (limitata) può coprire solo la fine della notte: in quel caso non la uso
+  if (fc.length >= 5 && Math.min(...fcN.map(x => x.t)) <= w0 + (w1 - w0) * 0.3) { h.hrSleep = Math.round(fc.reduce((a, c) => a + c, 0) / fc.length); h.hrSleepN = fc.length; seen.fc_sonno = fc.length; }
   const rs = pairs(b.resp_v, b.resp_i).filter(x => x.v > 4 && x.v < 40 && inWin(x)).map(x => x.v);
-  if (rs.length) { h.resp = r1(rs.reduce((a, c) => a + c, 0) / rs.length); seen.resp = rs.length; }
+  if (rs.length) { h.resp = r1(rs.reduce((a, c) => a + c, 0) / rs.length); h.respN = rs.length; seen.resp = rs.length; }
   // km di camminata+corsa e minuti di esercizio, sommati per giorno (oggi e ieri)
   const out = {};
   for (const [key, field, f] of [['dist', 'km', v => v], ['ex', 'ex', v => v]]) {
@@ -381,7 +392,67 @@ function parseShortcutV2(b, seen) {
   seen.esempio_data = lines(b.hrv_i)[0] || null; seen.date_lette = lines(b.hrv_i).filter(x => tms(x) != null).length;
   seen.campioni = { hrv: lines(b.hrv_v).length, fc: lines(b.fc_v).length, sonno: sl.length, fcr: lines(b.fcr_v).length, resp: lines(b.resp_v).length };
   if (Object.keys(h).length) out[k] = { ...(out[k] || {}), ...h };
+  if (w1 != null) Object.defineProperty(seen, 'risveglio', { value: w1, enumerable: false });
+  Object.defineProperty(seen, 'campioniHRV', { value: hrv, enumerable: false });
+  Object.defineProperty(seen, 'oraControllo', { value: now, enumerable: false });
   return out;
+}
+
+// Unisce i dati nuovi a quelli già salvati per il giorno. I controlli si aggiungono; i valori della notte non cambiano
+// per un controllo fatto più tardi, a meno che i nuovi siano più completi.
+export function unisciGiorno(prev, inc, now, risveglio) {
+  const x = { ...inc }, no = (...f) => f.forEach(k => delete x[k]);
+  const pom = romeHour(new Date(now)) >= 12;
+  if (inc.sleep != null && prev.sleep != null && inc.sleep < prev.sleep) no('sleep', 'deep', 'rem', 'awake', 'sleepStart', 'sleepEnd');
+  for (const [f, n] of [['hrv', 'hrvN'], ['hrSleep', 'hrSleepN'], ['resp', 'respN']]) if (inc[n] != null && prev[f] != null && inc[n] < (prev[n] || 0)) no(f, n);
+  if (inc.rhrK && prev.rhr != null && prev.rhrK && (inc.rhrK < prev.rhrK || (pom && inc.rhrK === prev.rhrK))) no('rhr', 'rhrK');
+  for (const f of ['km', 'ex']) if (inc[f] != null && prev[f] != null && inc[f] < prev[f]) no(f);
+  if (inc.hrvMatT) {
+    const allenato = (prev.wlog || []).some(w => w.at && w.at - (w.min || 0) * 60000 < inc.hrvMatT);
+    // vale la prima misura dopo il risveglio; se ti sei riaddormentato vale quella nuova
+    if (allenato || (prev.hrvMat != null && prev.hrvMatT && !(risveglio && risveglio > prev.hrvMatT))) no('hrvMat', 'hrvMatT');
+  }
+  if (inc.checks) {
+    const old = prev.checks || [], agg = [];
+    for (const c of inc.checks) {
+      if (c.hrv != null) { if (!old.some(o => o.hrv != null && Math.abs(o.t - c.t) < 30000)) agg.push(c); }
+      else if (!old.some(o => Math.abs(o.t - c.t) < 10 * 60000)) agg.push(c);
+    }
+    // una lettura con solo i battiti lascia il posto alla misura completa arrivata subito dopo
+    const tieni = old.filter(o => o.hrv != null || !agg.some(c => c.hrv != null && Math.abs(o.t - c.t) < 10 * 60000));
+    x.checks = [...tieni, ...agg].sort((p, q) => p.t - q.t).slice(-12);
+  }
+  return { ...prev, ...x };
+}
+// Prima di questa versione ogni controllo finiva in «hrvAM» senza ora. Se nei campioni c'è lo stesso valore ne ritrovo l'ora:
+// al mattino resta misura del mattino, più tardi diventa un controllo. Senza ora non viene più usato.
+export function sistemaVecchi(giorni, campioni) {
+  const cambiati = [];
+  for (const [k, h] of Object.entries(giorni)) {
+    if (h.hrvAM == null || h.hrvAMok) continue;
+    const x = campioni.find(c => romeKey(c.t) === k && r1(c.v) === h.hrvAM); if (!x) continue;
+    const hh = romeHour(new Date(x.t)), c = { t: x.t, hrv: h.hrvAM };
+    h.hrvAMok = 1; if (!(h.checks || []).some(o => Math.abs(o.t - x.t) < 30000)) h.checks = [...(h.checks || []), c].sort((p, q) => p.t - q.t);
+    if (hh >= 4 && hh < 11 && h.hrvMat == null) { h.hrvMat = h.hrvAM; h.hrvMatT = x.t; }
+    cambiati.push(k);
+  }
+  return cambiati;
+}
+// Risposta breve mostrata dal comando Coach sull'iPhone
+export function testoControllo(giorni, k, prima, now) {
+  const M = globalThis.MOTORE, h = giorni[k] || {}, passati = Object.keys(giorni).filter(d => d < k).sort().reverse().map(d => giorni[d]);
+  const l = M.controlli(h, passati), nuovi = l.filter(c => !(prima || []).some(o => Math.abs(o.t - c.t) < 30000)), c = nuovi[nuovi.length - 1];
+  const notte = [h.hrv != null ? 'HRV ' + Math.round(h.hrv) : null, h.sleep != null ? 'sonno ' + Math.floor(Math.round(h.sleep * 60) / 60) + 'h' + String(Math.round(h.sleep * 60) % 60).padStart(2, '0') : null, h.rhr != null ? 'FC a riposo ' + h.rhr : null].filter(Boolean).join(' · ');
+  const out = [];
+  if (c && c.hrv != null) out.push(`${c.nome}, ore ${c.ora}`, `HRV ${Math.round(c.hrv)}${c.fc ? ` · FC ${c.fc}` : ''}`, ...(c.nota ? [c.nota] : []));
+  else {
+    const u = l.filter(x => x.hrv != null).pop();
+    out.push(`Ore ${M.oraRoma(now)}: nessuna misura HRV nuova${u ? ` dopo quella delle ${u.ora}` : ''}.`);
+    if (c && c.fc) out.push(`Ho salvato i battiti: FC ${c.fc}.`);
+    out.push("Fai 1 minuto di Respira sul Watch, aspetta qualche secondo e riavvia Coach.");
+  }
+  if (h.hrv != null || h.sleep != null) out.push('', 'Stanotte: ' + notte + '.' + (c && c.tipo !== 'mattino' ? ' Il recupero di oggi non cambia.' : ''));
+  return out.join('\n');
 }
 
 // ---- Comando «Allenamento fatto» (parte a fine allenamento sul Watch) ----
@@ -427,7 +498,7 @@ function parseShortcut(b, seen) {
   const k = dayOf(b.data || b.date) || today;
   const out = {}, h = {};
   const hn = nums(b.hrv_notte).filter(x => x > 5 && x < 300); if (hn.length) { h.hrv = r1(median(hn)); seen.hrv_notte = hn.length; }
-  const am = one(b.hrv_mattino); if (am != null && am > 5 && am < 300) { h.hrvAM = r1(am); seen.hrv_mattino = 1; }
+  const am = one(b.hrv_mattino); if (am != null && am > 5 && am < 300) { h.hrvMat = r1(am); seen.hrv_mattino = 1; }
   const rhr = one(b.fc_riposo); if (rhr != null && rhr > 25 && rhr < 120) { h.rhr = Math.round(rhr); seen.fc_riposo = 1; }
   const hs = one(b.fc_sonno); if (hs != null && hs > 25 && hs < 120) { h.hrSleep = Math.round(hs); seen.fc_sonno = 1; }
   const rs = one(b.resp); if (rs != null && rs > 4 && rs < 40) { h.resp = r1(rs); seen.resp = 1; }
@@ -573,21 +644,28 @@ export default async function handler(req, res) {
       // una tantum: cancella i giorni salvati prima della correzione del fuso orario (erano spostati di un giorno)
       const [schema] = await redis(conf, [['GET', 'health:schema']]);
       if (keys.length && schema.result !== '2') { await redis(conf, [['DEL', KEY], ['SET', 'health:schema', '2']]); }
+      const v2 = !!seen.campioniHRV, ora = seen.oraControllo || Date.now(), oggi = romeKey(ora), giorni = {};
+      let prima = null;
       if (keys.length) {
-        const [old] = await redis(conf, [['HMGET', KEY, ...keys]]);
-        keys.forEach((k, i) => {
-          let prev = {}; try { prev = JSON.parse(old.result[i] || '{}'); } catch {}
-          const inc = incoming[k];
+        // dal comando Coach servono anche i giorni passati: medie dei controlli e correzione dei vecchi valori senza ora
+        const leggi = [...new Set([...keys, ...(v2 ? Array.from({ length: 43 }, (_, i) => shiftDay(oggi, -i)) : [])])];
+        const [old] = await redis(conf, [['HMGET', KEY, ...leggi]]);
+        leggi.forEach((k, i) => { if (old.result[i]) try { giorni[k] = JSON.parse(old.result[i]); } catch {} });
+        const toccati = new Set(keys);
+        if (v2) { sistemaVecchi(giorni, seen.campioniHRV).forEach(k => toccati.add(k)); prima = (giorni[oggi] && giorni[oggi].checks || []).slice(); }
+        keys.forEach(k => {
+          const prev = giorni[k] || {}, inc = incoming[k];
           if (inc.wlog && prev.wlog) inc.wlog = [...prev.wlog.filter(x => !inc.wlog.some(y => Math.abs(y.at - x.at) < 120000)), ...inc.wlog].slice(-6);
-          cmds.push(['HSET', KEY, k, JSON.stringify({ ...prev, ...inc })]);
+          giorni[k] = unisciGiorno(prev, inc, ora, seen.risveglio);
         });
+        for (const k of toccati) cmds.push(['HSET', KEY, k, JSON.stringify(giorni[k])]);
         cmds.push(['SET', 'health:updated', String(Date.now())]);
       }
       await redis(conf, cmds);
       // notifica del mattino appena arriva l'HRV di oggi (una volta al giorno)
       try {
         const now = romeNow();
-        if (incoming[now.key] && (incoming[now.key].hrv != null || incoming[now.key].hrvAM != null) && now.hour >= 5 && now.hour < 12) {
+        if (incoming[now.key] && (incoming[now.key].hrv != null || incoming[now.key].hrvMat != null) && now.hour >= 5 && now.hour < 12) {
           const [nx] = await redis(conf, [['SET', `push:sent:${now.key}:mattino`, '1', 'NX', 'EX', '172800']]);
           if (nx.result === 'OK') {
             const ks = []; for (let i = 0; i < 62; i++) { const d = new Date(now.key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i); ks.push(d.toISOString().slice(0, 10)); }
@@ -599,6 +677,10 @@ export default async function handler(req, res) {
           }
         }
       } catch (e) { log.notifica = 'errore: ' + e.message; }
+      if (v2 && !(req.query && req.query.json)) {
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        return res.status(200).send(testoControllo(giorni, oggi, prima, ora));
+      }
       return res.status(200).json({ ok: true, ...log, controllo });
     }
 
