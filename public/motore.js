@@ -138,7 +138,8 @@
     return {
       facile: { passo: T ? [Math.round(T * 1.14), Math.round(T * 1.29)] : [390, 430] },
       soglia: T ? { passo: [Math.round(T * 0.98), Math.round(T * 1.04)] } : { passo: [310, 330] },
-      gara: { passo: [330, 350] }, libero: {}
+      gara: { passo: T ? (function (c) { return [c - 8, c + 12]; })(Math.round(Math.max(330, Math.min(380, T * 1.04)))) : [330, 350] },
+      forte: T ? { passo: [Math.round(T * 0.92), Math.round(T * 0.97)] } : {}, libero: {}
     };
   }
   function passiDaTesto(txt, B) {
@@ -151,12 +152,13 @@
       if (/^rientro/.test(s)) continue;
       if ((m = s.match(/^(\d+) allunghi(?: da (\d+)")?/))) { out.push({ ripeti: +m[1], passi: [add('lavoro', { sec: +(m[2] || 20) }, B.libero, 'Allungo'), add('recupero', { sec: 60 }, {}, 'Piano')] }); continue; }
       if ((m = s.match(/^(\d+) × (\d+)\s*(km|'|")\s*(.*)$/))) {
-        var r = m[4], b = /soglia/.test(r) ? B.soglia : /RG/.test(r) ? B.gara : B.libero, nm = /soglia/.test(r) ? 'Soglia' : /RG/.test(r) ? 'Ritmo gara' : /salita/.test(r) ? 'Salita forte' : 'Brillante';
+        var r = m[4], sal = /salita/.test(r), b = /soglia/.test(r) ? B.soglia : /RG/.test(r) ? B.gara : /forte/.test(r) && !sal ? B.forte || {} : B.libero, nm = /soglia/.test(r) ? 'Soglia' : /RG/.test(r) ? 'Ritmo gara' : sal ? 'Salita forte' : /forte/.test(r) ? 'Forte' : 'Brillante';
         var rc = r.match(/rec\. (\d+)('|")/) || r.match(/\/ (\d+)(')/), rs = rc ? (rc[2] === '"' ? +rc[1] : +rc[1] * 60) : /salita/.test(r) ? 90 : 120;
         out.push({ ripeti: +m[1], passi: [add('lavoro', q(m[3], +m[2]), b, nm), add('recupero', { sec: rs }, {}, 'Recupero')] }); continue;
       }
       if ((m = s.match(/^(\d+) km (?:con gli ultimi (\d+)|progressivi \(ultimi (\d+)) a RG/))) { var u = +(m[2] || m[3]); out.push({ ripeti: 1, passi: [add('lavoro', { km: +m[1] - u }, B.facile, 'Facile'), add('lavoro', { km: u }, B.gara, 'Ritmo gara')] }); continue; }
       if ((m = s.match(/^(\d+) km (?:continui )?a (RG|tutta)/))) { out.push({ ripeti: 1, passi: [add('lavoro', { km: +m[1] }, m[2] === 'RG' ? B.gara : B.libero, m[2] === 'RG' ? 'Ritmo gara' : 'Tutta')] }); continue; }
+      if ((m = s.match(/^(\d+)' a tutta/))) { out.push({ ripeti: 1, passi: [add('lavoro', { sec: +m[1] * 60 }, B.libero, 'A tutta, uniforme')] }); continue; }
       if ((m = s.match(/^(\d+)(?: (km)|('))\s*facil/))) { var e = add(i === 0 && segs.length > 1 ? 'riscaldamento' : i === segs.length - 1 && i > 0 ? 'defaticamento' : 'lavoro', q(m[2] || m[3], +m[1]), B.facile, 'Facile'); out.push(e.t === 'lavoro' ? { ripeti: 1, passi: [e] } : { fuori: e }); continue; }
       return N;
     }
@@ -165,8 +167,9 @@
   function durataPassi(b) { // minuti stimati (6'40"/km per i tratti facili)
     var s = 0; b.forEach(function (x) { var l = x.fuori ? [x.fuori] : x.passi, n = x.fuori ? 1 : x.ripeti; l.forEach(function (p) { s += n * (p.sec || p.km * (p.passo ? mean(p.passo) : 400)); }); }); return Math.round(s / 60);
   }
+  function kmPassi(b) { var k = 0; b.forEach(function (x) { var l = x.fuori ? [x.fuori] : x.passi, n = x.fuori ? 1 : x.ripeti; l.forEach(function (p) { k += n * (p.km || p.sec / (p.passo ? mean(p.passo) : p.t === 'recupero' ? 600 : 330)); }); }); return Math.round(k * 10) / 10; }
   function passoTxt(p) { return (p.nome || '') + ' ' + (p.km ? String(p.km).replace('.', ',') + ' km' : p.sec % 60 || p.sec < 60 ? (p.sec >= 60 ? mmss(p.sec) : p.sec + '"') : p.sec / 60 + "'") + (p.passo ? ' a ' + mmss(p.passo[0]) + '–' + mmss(p.passo[1]) + '/km' : p.fc ? ' sotto ' + p.fc[1] + ' battiti' : ''); }
   function descrivi(b) { return b.map(function (x) { return x.fuori ? passoTxt(x.fuori) : (x.ripeti > 1 ? x.ripeti + ' × (' : '') + x.passi.map(passoTxt).join(' + ') + (x.ripeti > 1 ? ')' : ''); }); }
 
-  G.MOTORE = { carico: carico, stato: stato, soglia: soglia, fasce: fasce, deriva: deriva, leggi: leggi, tettoKm: tettoKm, bersagli: bersagli, passiDaTesto: passiDaTesto, durataPassi: durataPassi, descrivi: descrivi, mmss: mmss, shift: shift };
+  G.MOTORE = { carico: carico, stato: stato, soglia: soglia, fasce: fasce, deriva: deriva, leggi: leggi, tettoKm: tettoKm, bersagli: bersagli, passiDaTesto: passiDaTesto, durataPassi: durataPassi, kmPassi: kmPassi, r1: r1, descrivi: descrivi, mmss: mmss, shift: shift };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
