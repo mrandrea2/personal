@@ -567,7 +567,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       var id=flexId(d), core="2 giri: dead bug 8 per lato, plank 30–45\"";
       if(isRace(d)) return {id:"RACE",title:"Gara: "+HM.race.name,dur:"circa 2 h",ex:["Si corre di sera: pranzo leggero, spuntino già provato 3 h prima","Primi 5 km a 5'45\", poi "+HM.race.pace,"Gel al km 8 e al km 15"],check:"Gara fatta"};
       if(hw.n===hw.tot && d.getDay()===4) return Object.assign({},SESS.RUN,{dur:"25 min",ex:[hw.e+" · "+HM.paces.facile]});
-      if(id==="Q") return Object.assign({},SESS.Q,{ex:[hw.q,"Ritmi: soglia "+HM.paces.soglia+" · gara "+HM.paces.gara].concat(d.getDay()===4||d.getDay()===1?["Finisci almeno 1 ora prima della pallavolo"]:[])});
+      if(id==="Q") return Object.assign({},SESS.Q,{title:soloFacile(hw.q)?"Corsa facile con allunghi":SESS.Q.title,ex:[hw.q,ritmiDi(hw.q)].concat(d.getDay()===4||d.getDay()===1?["Finisci almeno 1 ora prima della pallavolo"]:[])});
       if(id==="LONG") return Object.assign({},SESS.LONG,{title:"Lungo: "+hw.l,ex:[hw.l,"Ritmo "+HM.paces.facile,"Porta acqua oltre i 75'"]});
       if(id==="RUN") return Object.assign({},SESS.RUN,{dur:"30–50 min",ex:[hw.e+" · "+HM.paces.facile,core]});
       if(id==="A"||id==="B") return Object.assign({},SESS[id],{dur:/mantenimento/.test(hw.f)&&id==="B"?"20 min":SESS[id].dur});
@@ -847,8 +847,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(hw && (pid==="Q"||pid==="LONG"||pid==="RUN")){
       var P2=HM.paces;
       if(pid==="Q"){
-        if(z==="push"){ r.title="Qualità: come da piano, puoi spingere"; r.items=[hw.q,"Se le ripetute escono facili, +1 ripetizione","Ritmi: soglia "+P2.soglia+", gara "+P2.gara]; }
-        else if(z==="green"){ r.title="Qualità come da piano"; r.items=[hw.q,"Ritmi: soglia "+P2.soglia+", gara "+P2.gara,"Riscaldamento e defaticamento facili, sempre"]; }
+        if(z==="push"){ r.title="Qualità: come da piano, puoi spingere"; r.items=[hw.q].concat(soloFacile(hw.q)?[]:["Se le ripetute escono facili, +1 ripetizione"],[ritmiDi(hw.q)]); }
+        else if(z==="green"){ r.title="Qualità come da piano"; r.items=[hw.q,ritmiDi(hw.q),"Riscaldamento e defaticamento facili, sempre"]; }
         else if(z==="yellow"){ r.title="Qualità rimandata"; r.items=["Oggi corsa facile di pari durata: "+hw.e,"Ritmo "+P2.facile,"La qualità la recuperi solo se domani sei verde e il lungo non è il giorno dopo"]; }
         else { r.title="Niente corsa oggi"; r.items=["Camminata 30'","Mobilità 10': anche, polpacci, caviglie","La qualità di questa settimana salta: non si ammassa"]; }
       } else if(pid==="LONG"){
@@ -922,6 +922,14 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   }
 
   // ---------- OGGI ----------
+  // mostra solo i ritmi che servono in quella seduta: il ritmo gara non deve comparire in una corsa facile
+  function soloFacile(txt){ return !/soglia|RG|brillante|tutta|salita/.test(txt); }
+  function ritmiDi(txt){
+    var P=HM.paces, l=["Tratti facili: "+P.facile];
+    if(/soglia/.test(txt)) l.push("soglia: "+(RUN.tPace?secTxt(RUN.tPace)+"/km":P.soglia));
+    if(/RG/.test(txt)) l.push("RG = ritmo gara: "+P.gara);
+    return l.join(" · ");
+  }
   function renderOggi(){
     var k=key(current), e=entries[k]||{c:{}}, p=plan(current), t=today(), isT=k===key(t);
     document.getElementById("date").textContent=(isT?"Oggi · ":"")+cap(GIORNI[current.getDay()])+" "+current.getDate()+" "+MESI[current.getMonth()];
@@ -938,8 +946,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var ylw = p.check && !p.walk && lv==="yellow" && !low && !red;
     if(red){ p={title:"Recupero attivo",dur:"20–30 min",ex:["Camminata a passo svelto, anche con Sofia","5' di mobilità: anche, torace, caviglie","3' di respirazione lenta su Mo"],check:p.check,minima:true,walkish:true}; }
     else if(low){ p={title:"Versione minima",dur:"10 min",ex:MIN,check:p.check,minima:true}; }
+    var hw0=hmWeek(current), caricoAlto=!!hw0 && p.id==="Q" && !red && !low && !ylw && statoDi(current).giudizio.liv==="rischio";
+    if(hw0 && p.id==="Q" && (ylw||caricoAlto)) p=Object.assign({},p,{title:"Corsa facile",dur:"30–40 min",ex:[hw0.e,ritmiDi(hw0.e)].concat(p.ex.slice(2))});
+    else if(hw0 && p.id==="LONG" && ylw){ var kmR=Math.round((parseFloat(hw0.l)||8)*0.75); p=Object.assign({},p,{title:"Lungo ridotto: "+kmR+" km facili",ex:[kmR+" km, tutto facile",ritmiDi("")].concat(p.ex.slice(2))}); }
     var hwT=hmWeek(current), isRun = !!hwT && ["Q","LONG","RUN","RACE"].indexOf(p.id)>=0;
-    var meta = isRun ? (ylw ? (p.id==="Q"?"Giallo: oggi diventa corsa facile":p.id==="LONG"?"Giallo: accorcia del 25%, tutto facile":"Giallo: 20–25' facili") : "Settimana "+hwT.n+" · circa "+hwT.km+" km totali") : ylw ? (current.getDay()===0?"Max 30', tutto a ritmo di conversazione":"1 serie in meno · niente cedimento") : (rdy&&rdy.push&&p.check&&!p.walk ? serie(current)+" · spingi: +1 serie" : serie(current));
+    var meta = isRun ? (ylw ? (p.id==="Q"?"Giallo: oggi diventa corsa facile":p.id==="LONG"?"Giallo: accorcia del 25%, tutto facile":"Giallo: 20–25' facili") : caricoAlto ? "Carico alto: niente qualità oggi" : "Settimana "+hwT.n+" · circa "+hwT.km+" km totali") : ylw ? (current.getDay()===0?"Max 30', tutto a ritmo di conversazione":"1 serie in meno · niente cedimento") : (rdy&&rdy.push&&p.check&&!p.walk ? serie(current)+" · spingi: +1 serie" : serie(current));
     var tr=document.getElementById("train");
     tr.className="card train"+(p.rest||p.walk||p.walkish?" rest":"");
     tr.innerHTML='<div class="label">'+(p.rest?"Oggi":"Allenamento di oggi")+'</div><h2>'+esc(p.title)+'</h2>'+
@@ -955,7 +966,6 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     }
     var giaFatto=isTodayView && ((e.h&&e.h.wlog)||[]).some(function(x){return x.min>=20;});
     if(!(e.c&&e.c.allen) && !giaFatto && isTodayView && !red && !(low&&!e.gen)) tr.insertAdjacentHTML("beforeend", watchHTML(current));
-    if(!(e.c&&e.c.allen) && isTodayView && !giaFatto && !red && plan(current).id==="Q" && !ylw && statoDi(current).giudizio.liv==="rischio") tr.insertAdjacentHTML("beforeend",'<div class="small"><b>Carico alto:</b> oggi al posto della qualità fai la corsa facile: '+esc(hwT?hwT.e:"30' facili")+'.</div>');
     if(!(e.c&&e.c.allen) && isTodayView && p.check) tr.insertAdjacentHTML("beforeend",'<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn light" data-act="done-allen">Fatto ✓</button><button class="btn light" data-act="done-other">Ho fatto altro</button></div>');
     tr.insertAdjacentHTML("beforeend", feedbackHTML(e)+logFormHTML(e, plan(current)));
 
