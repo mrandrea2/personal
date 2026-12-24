@@ -1,5 +1,5 @@
 // Stessa logica dell'app (readiness e prescrizione) in versione server, per le notifiche.
-import { weekOf as hmWeek, sessionText, slotOf } from './_plan.js';
+import { riserva } from './_plan.js';
 import '../public/motore.js';
 const M = globalThis.MOTORE;
 export function carichi(days, k) { const g = {}; for (const [d, h] of Object.entries(days)) if (h && h.wlog && h.wlog.length) g[d] = h.wlog; return M.stato(g, k, {}); }
@@ -48,39 +48,26 @@ export function analysis(days, k) {
   const band = { push: [75, 100], green: [55, 74], yellow: [40, 54], red: [0, 39] }[A.zone]; A.score = Math.max(band[0], Math.min(band[1], A.score));
   return A;
 }
-export const ZLAB = { push: 'Verde +, puoi spingere', green: 'Verde', yellow: 'Giallo', red: 'Rosso' };
-export function session(wd, zone, k) {
-  if (k && hmWeek(k)) return hmSession(k, wd, zone);
-  const strength = wd === 2 || wd === 3 || wd === 6, run = wd === 0;
-  const name = wd === 2 ? 'Sessione A' : wd === 3 ? 'Sessione B' : wd === 6 ? 'Sessione A + funicella' : run ? 'Corsa facile + core' : null;
-  if (!name) return null;
-  if (strength) return { push: `${name}: +1 serie sul primo esercizio, RPE 8`, green: `${name}: come da piano, RPE 7`, yellow: `${name} ridotta: 1 serie in meno, RPE 6`, red: 'Recupero attivo: camminata 20–30\' + mobilità' }[zone || 'green'];
-  return { push: '40\' facili + 6 allunghi da 20"', green: '35–40\' a ritmo di conversazione', yellow: '25–30\' molto facili o camminata veloce', red: 'Niente corsa: camminata 30\' + mobilità' }[zone || 'green'];
+export const ZLAB = { push: 'Ben recuperato', green: 'Verde', yellow: 'Giallo', red: 'Rosso' };
+// La seduta di oggi: quella salvata dall'app (stesso piano che vedi sul telefono), adattata al recupero di stamattina
+export function sedutaOggi(testi, k, zona, pesante) {
+  const x = (testi && testi[k]) || riserva(k); if (!x) return null;
+  if (x.id === 'GARA') return { txt: 'Oggi si corre: ' + x.t + '. Primi 5 km trattenuti.', allena: false };
+  if (x.id === 'RIPOSO') return { txt: 'Oggi riposo: fa parte del piano.', allena: false };
+  if (x.id === 'FATTO') return { txt: 'Seduta di oggi già fatta.', allena: false };
+  if (x.id === 'SPORT') return { txt: `Oggi ${x.t || 'altro sport'}: niente corsa.`, allena: false };
+  if (zona === 'red') return { txt: 'Oggi recupero: camminata 20–30 minuti. La seduta si sposta o salta, ci pensa il piano.', allena: false };
+  const facile = zona === 'yellow' || (pesante && x.id === 'Q' && !x.f), t = facile ? x.y || x.t : x.t;
+  return { txt: `Oggi: ${t}${!facile && x.min ? `, ${x.min} minuti` : ''}${x.ora ? `, ${x.ora}` : ''}${!facile && x.r ? '. ' + x.r : ''}.`, allena: true };
 }
-// Seduta del piano mezza adattata alla readiness
-export function hmSession(k, wd, zone) {
-  const base = sessionText(k, wd); if (!base) return null;
-  const s = slotOf(wd), z = zone || 'green', w = hmWeek(k);
-  if (/^GARA/.test(base)) return base;
-  if (s === 'A' || s === 'B') return { push: base + ', RPE 8', green: base + ', RPE 7', yellow: base + ' ridotta: 1 serie in meno, RPE 6', red: "Recupero attivo: camminata 20–30' + mobilità" }[z];
-  if (s === 'LONG') return { push: base, green: base, yellow: 'Lungo accorciato del 25%, tutto facile (era: ' + w.l + ')', red: "Niente lungo oggi: camminata 30'. Spostalo a domani se ti senti meglio" }[z];
-  if (s === 'Q') return { push: base + ' (puoi aggiungere 1 ripetizione)', green: base, yellow: "Qualità rimandata: corsa facile di pari durata (" + w.e + ")", red: "Niente corsa: camminata 30' + mobilità" }[z];
-  return { push: base, green: base, yellow: "Corsa facile corta, 20–25'", red: "Niente corsa: camminata 30' + mobilità" }[z];
-}
-export function morningMessage(days, k, wd) {
+export function morningMessage(days, k, testi) {
   const A = analysis(days, k), h = days[k] || {};
   if (!A) return null;
-  const C = carichi(days, k), pesante = C.giudizio.liv === 'rischio';
-  // carico troppo alto: la qualità si trasforma in corsa facile anche con HRV buona
-  const s = session(wd, pesante && A.zone !== 'red' ? 'yellow' : A.zone, k);
-  const bits = [`HRV ${A.F === 'hrvAM' ? 'mattino' : 'notte'} ${Math.round(A.today)} (media ${Math.round(A.base7)})`];
+  const C = carichi(days, k), pesante = C.giudizio.liv === 'rischio', s = sedutaOggi(testi, k, A.zone, pesante);
+  const bits = [`HRV ${Math.round(A.today)} (media ${Math.round(A.base7)})`];
   if (h.sleep != null) bits.push(`sonno ${hm(h.sleep)}`);
   if (h.rhr != null) bits.push(`FC ${h.rhr}`);
-  if (C.storia >= 14) bits.push(`forma ${String(Math.round(C.forma)).replace('-', '−')}${pesante ? ', carico alto' : ''}`);
-  return {
-    title: `${ZLAB[A.zone]} · recupero ${A.score}/100`,
-    body: bits.join(' · ') + '. ' + (s ? 'Oggi: ' + s + '.' : wd === 1 ? 'Stasera pallavolo: niente allenamento personale.' : 'Oggi riposo attivo: camminata 30\'.'),
-    zone: A.zone
-  };
+  if (pesante) bits.push('carico alto');
+  return { title: `${ZLAB[A.zone]} · recupero ${A.score}/100`, body: (s ? s.txt + ' ' : '') + bits.join(' · ') + '.', zone: A.zone };
 }
 export { hm };

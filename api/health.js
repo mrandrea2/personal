@@ -593,7 +593,8 @@ export default async function handler(req, res) {
             const ks = []; for (let i = 0; i < 62; i++) { const d = new Date(now.key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i); ks.push(d.toISOString().slice(0, 10)); }
             const [v] = await redis(conf, [['HMGET', KEY, ...ks]]); const all = {};
             (v.result || []).forEach((x, i) => { if (x) try { all[ks[i]] = JSON.parse(x); } catch {} });
-            const msg = morningMessage(all, now.key, now.wd);
+            const [st] = await redis(conf, [['GET', 'coach:stato']]); let testi = null; try { testi = JSON.parse(st.result).testi; } catch {}
+            const msg = morningMessage(all, now.key, testi);
             if (msg) await sendAll(conf, { ...msg, url: '/', tag: 'mattino' });
           }
         }

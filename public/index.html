@@ -167,6 +167,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 .ev b{display:block;font-weight:700}
 .ev .s{font-size:14px;color:var(--muted)}
 .ev.past{opacity:.45}
+.ev .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,.28)}
+.ev .det ul{margin:4px 0;padding-left:18px}
 .ev.nowev{outline:2px solid var(--gold)}
 .dayh{font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-top:6px}
 .todo{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface2)}
@@ -202,12 +204,12 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     <div class="streak" id="streak"></div>
   </header>
 
+  <section class="card train" id="train"></section>
+  <section class="card hidden" id="weekcard"></section>
   <section class="card now" id="now"></section>
   <section class="card ready" id="ready"></section>
   <section class="card hidden" id="advice"></section>
-  <section class="card hidden" id="weekcard"></section>
   <section class="card adapt hidden" id="adapt"></section>
-  <section class="card train" id="train"></section>
   <section class="card done hidden" id="done"><h2>Giornata completa</h2><div>Hai fatto tutto. Domani si riparte da qui.</div></section>
   <section class="card tip"><div class="label" id="tipcat">Consiglio</div><p id="tip"></p></section>
 
@@ -431,6 +433,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
 </nav>
 
 <script src="/motore.js"></script>
+<script src="/piano.js"></script>
 <script>
 (function(){
   var START = new Date(2026,10,2);      // settimane contate da lunedì 2 novembre 2026
@@ -453,9 +456,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   function weekOf(d){ return Math.floor(Math.max(0,dayIndex(d))%28/7)+1; }
   function esc(s){ return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];}); }
   var current = today();
-  // ---------- PIANO MEZZA MARATONA (da /api/plan, salvato sul telefono per l'uso offline) ----------
-  var LSP="andrea-coach-hm-v1", HM=load(LSP,null);
-  function loadHM(){ fetch("/api/plan",{cache:"no-store"}).then(function(r){ return r.ok?r.json():null; }).then(function(d){ if(d&&d.weeks){ var ch=!HM||JSON.stringify(HM)!==JSON.stringify(d); HM=d; store(LSP,d); wpCache.stamp=""; if(ch) render(); } }).catch(function(){}); }
+  // ---------- PIANO MEZZA MARATONA: regole e sedute stanno in /piano.js ----------
+  function hmWeek(d){ return PIANO.weekOf(key(d)); }
   // ---------- STRAVA (collegamento tramite /api/strava, attività nel campo h.strava) ----------
   var stv=load("andrea-coach-strava-v1",null), stvMsg="";
   function loadStrava(){ var tk=syncToken(); if(!tk) return; fetch("/api/strava",{headers:{authorization:"Bearer "+tk},cache:"no-store"}).then(function(r){ return r.ok?r.json():null; }).then(function(d){ if(d){ stv=d; store("andrea-coach-strava-v1",d); renderOggi(); } }).catch(function(){}); }
@@ -470,8 +472,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(!stv.collegato) return '<button class="btn ghost" data-act="stravaon">Collega Strava</button>'+(stvMsg?'<div class="small">'+esc(stvMsg)+'</div>':'');
     return '<details><summary class="small">Strava'+(stv.atleta?' · '+esc(stv.atleta):'')+' collegato</summary><div class="small muted" style="margin-top:6px">'+(stv.ultimo?"Ultima importazione: "+new Date(stv.ultimo.at).toLocaleString("it-IT",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+" ("+stv.ultimo.attivita+" attività). ":"")+'Le corse arrivano da sole a ogni aggiornamento.</div><div class="row" style="margin-top:6px"><button class="btn ghost" data-act="stravasync">Importa ora</button><button class="btn ghost" data-act="stravaoff">Scollega</button></div>'+(stvMsg?'<div class="small">'+esc(stvMsg)+'</div>':'')+'</details>';
   }
-  function hmWeek(d){ if(!HM||!HM.weeks) return null; var i=Math.floor(Math.round((d-fromKey(HM.start))/86400000)/7); if(i<0||i>=HM.weeks.length) return null; var w=HM.weeks[i]; return {n:i+1,tot:HM.weeks.length,fase:w.fase,km:w.km,e:w.e,q:w.q,l:w.l,f:w.f,nota:w.nota,toRace:Math.round((fromKey(HM.race.date)-d)/86400000)}; }
-  function isRace(d){ return HM && key(d)===HM.race.date; }
+
 
   var FRASI = [
     ["Non devi essere perfetto. Devi","esserci."],
@@ -491,91 +492,95 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     ["La costanza è un muscolo.","Allenala."],
     ["Piccoli passi, ogni giorno, nella stessa","direzione."],
     ["Oggi semini.","Raccogli dopo."],
-    ["Quattro settimane.","Un giorno alla volta."]
+    ["Jesolo si prepara","un giorno alla volta."]
   ];
 
-  var SERIE={1:"2 serie · RPE 6",2:"3 serie · RPE 7",3:"3 serie · +2 rip o +1–2 kg",4:"Scarico · 2 serie"};
-  var SERIE2={1:"3 serie · RPE 7 · +1–2 kg sul blocco prima",2:"3 serie · RPE 7–8",3:"4 serie sul primo esercizio · RPE 8",4:"Scarico · 2 serie, stessi carichi"};
-  function serie(d){ var hw=hmWeek(d); if(hw){ if(/Niente forza/.test(hw.f)) return "Solo mobilità"; if(/2 serie|leggera/.test(hw.f)) return "Scarico · 2 serie, stessi carichi"; return SERIE2[((hw.n-1)%4)+1]+(/mantenimento/.test(hw.f)?" · B: mantenimento 20'":""); } var w=weekOf(d); return blockOf(d)>1 ? SERIE2[w] : SERIE[w]; }
-  var A=["Goblet squat 10","Rematore 10 per lato","Piegamenti 8–12","Stacco rumeno 10","Dead bug 8 per lato"];
-  var B=["Affondo indietro 8 per lato","Lento avanti in ginocchio 10","Leg curl su fitball 10","Face pull con elastico 15","Plank 30–45\""];
-  // ---------- SETTIMANA FLESSIBILE: 4 sedute (A, B, A + funicella, corsa) nei giorni con agenda più leggera ----------
-  var SESS={
-    A:{id:"A",title:"Sessione A", dur:"20–25 min", ex:A, check:"Sessione A fatta"},
-    B:{id:"B",title:"Sessione B", dur:"20–25 min", ex:B, check:"Sessione B fatta"},
-    A2:{id:"A2",title:"Sessione A + funicella", dur:"30 min", ex:A.concat(["Funicella 6 × 30\""]), check:"Sessione A fatta"},
-    RUN:{id:"RUN",title:"Corsa facile + core", dur:"30–40 min", ex:["Corsa a ritmo di conversazione","2 giri: dead bug 8 per lato, plank 30–45\""], check:"Corsa fatta"},
-    Q:{id:"Q",title:"Corsa di qualità", dur:"40–60 min", ex:["Riscaldamento 15' facili"], check:"Corsa fatta"},
-    LONG:{id:"LONG",title:"Lungo", dur:"60–120 min", ex:["Tutto a ritmo di conversazione"], check:"Lungo fatto"},
-    VOLLEY:{id:"VOLLEY",title:"Stasera alleni la pallavolo", ex:["Riposo dal tuo allenamento: in palestra sei in piedi e attivo","Spuntino 60–90' prima: banana + yogurt greco"], rest:true},
-    WALK:{id:"WALK",title:"Riposo attivo", dur:"20–30 min", ex:["Camminata a passo svelto, anche con Sofia"], check:"Camminata fatta", walk:true}
-  };
-  var SHORT={ALTRO:"Allenamento libero",A:"Sessione A",B:"Sessione B",A2:"A + funicella",RUN:"Corsa",Q:"Corsa di qualità",LONG:"Lungo",VOLLEY:"Riposo (alleni la pallavolo)",WALK:"Riposo attivo"};
-  function fixedId(d){ var g=d.getDay(); if(hmWeek(d)) return g===2?"A":g===4?"Q":g===5?"RUN":g===6?"B":g===0?"LONG":g===1?"VOLLEY":"WALK"; return g===2?"A":g===3?"B":g===6?"A2":g===0?"RUN":(g===1||g===4)?"VOLLEY":"WALK"; }
-  var VOLLEY_RX=/pallavolo|volley|arena|allenamento squadra|\bb2\b|\ba3\b|u19/i;
-  function dayLoad(k){
-    var l=evsOn(k).filter(function(e){ return !e.allDay && !e.free; }), busy=0, eve=0, volley=false;
-    l.forEach(function(e){ var a=+e.start.slice(11,13)*60+ +e.start.slice(14,16), b=e.end.slice(0,10)>k?24*60:+e.end.slice(11,13)*60+ +e.end.slice(14,16), m=Math.max(0,b-a);
-      busy+=m; if(b>17*60) eve+=Math.max(0,b-Math.max(a,17*60)); if(evKind(e)==="volley" && b>16*60) volley=true; });
-    return {busy:busy/60, eve:eve/60, volley:volley, n:l.length};
-  }
-  var wpCache={stamp:"",map:null};
+  // sedute del vecchio blocco (prima del 14 dicembre 2026), solo per leggere lo storico
+  var SESS={A:{title:"Sessione A",tipo:"forza"},B:{title:"Sessione B",tipo:"forza"},A2:{title:"Sessione A + funicella",tipo:"forza"},RUN:{title:"Corsa facile",tipo:"corsa"},Q:{title:"Corsa di qualità",tipo:"corsa"},LONG:{title:"Lungo",tipo:"corsa"},ALTRO:{title:"Altro allenamento",tipo:"altro"}};
+  // ---------- IL REGISTA: un solo piano per app, notifiche, Watch e chat ----------
+  // PN: vincoli e spostamenti scelti da Andrea + ultima versione del piano (serve a non cambiarlo senza motivo)
+  var LSN="andrea-coach-piano-v1", PN=load(LSN,null)||{vincoli:{"2026-12-27":{tipo:"sport",nome:"Padel"}},fissi:{"2026-12-25":"RUN","2026-12-26":"LONG"},prima:{},at:1};
+  ["vincoli","fissi","prima"].forEach(function(f){ if(!PN[f]) PN[f]={}; });
+  var pnCache={}, pnAperto=null, pnTimer=null;
   function mondayOf(d){ return addDays(d,-((d.getDay()+6)%7)); }
-  function weekPlan(){
-    var t=today(), mon=mondayOf(t), stamp=(cal&&cal.at)+"|"+key(t)+"|"+new Date().getHours();
-    for(var i=0;i<7;i++){ var x=entries[key(addDays(mon,i))]; stamp+="|"+(x&&x.sess||"")+(x&&x.c&&x.c.allen?1:0)+(x&&x.full?1:0); }
-    if(wpCache.stamp===stamp) return wpCache.map;
-    var map={}, info={}, done={}, calVolley=false;
-    for(var j=0;j<7;j++){ var dj=addDays(mon,j); if(dj>=t && dayLoad(key(dj)).volley) calVolley=true; }
-    for(var i2=0;i2<7;i2++){
-      var d=addDays(mon,i2), k=key(d), e=entries[k]||{}, L=dayLoad(k);
-      var volley = (cal && cal.calendars) ? L.volley : (d.getDay()===1||d.getDay()===4);
-      info[k]={busy:L.busy, eve:L.eve, volley:volley};
-      var isDone = e.c && e.c.allen;
-      if(d<t || (k===key(t) && isDone)){ map[k] = e.sess || (isDone ? fixedId(d) : (volley?"VOLLEY":"WALK")); if(isDone && SESS[map[k]] && !SESS[map[k]].walk && !SESS[map[k]].rest) done[map[k]]=1; }
+  // impegni di un giorno in minuti; null se l'agenda non copre quel giorno
+  function agendaDi(d, adesso){
+    if(!cal||!cal.calendars||!cal.at) return null; var k=key(d), at=new Date(cal.at); if(k<key(at)||k>key(addDays(at,(cal.giorni||7)-1))) return null;
+    var m=function(x){ return +x.slice(11,13)*60+ +x.slice(14,16); };
+    return PIANO.disponibilita(evsOn(k).filter(function(e){ return !e.allDay&&!e.free; }).map(function(e){ return {da:m(e.start),a:e.end.slice(0,10)>k?1440:m(e.end),tipo:evKind(e)}; }),k,!!holidayName(d),adesso||0);
+  }
+  function zonaOggi(){ var t=today(), r=readiness(t), z=r&&r.A?r.A.zone:r?r.lvl:"none", e=entries[key(t)]; if(e&&e.full) return z==="red"||z==="yellow"?"green":z; if(z!=="red"&&hasCheckin(e)&&e.energia<=2) z="yellow"; return z; }
+  // almeno 2 giorni difficili negli ultimi 4: la qualità aspetta
+  function fragile(){ var t=today(), n=0; for(var i=0;i<4;i++){ var A=analysis(addDays(t,-i)); if(A&&(A.zone==="yellow"||A.zone==="red")) n++; } return n>=2; }
+  function corse(da,quanti){ var l=[]; for(var i=0;i<quanti;i++){ logsOf(key(addDays(da,-i))).forEach(function(x){ if(x.tipo==="corsa"&&x.min>=12) l.push(x); }); } return l; }
+  function settimanaP(d){
+    var mon=mondayOf(d), lun=key(mon), t=today(), tk=key(t); if(!PIANO.weekOf(lun)) return null;
+    var now=new Date(), mm=Math.floor((now.getHours()*60+now.getMinutes())/30)*30, giorni={}, agenda={}, corrente=lun===key(mondayOf(t));
+    for(var i=0;i<7;i++){ var dd=addDays(mon,i), k=key(dd), l=logsOf(k); if(l.length) giorni[k]=l; if(k>=tk){ var a=agendaDi(dd,k===tk?mm:0); if(a) agenda[k]=a; } }
+    var rif=addDays(mon,-1)<t?addDays(mon,-1):t, l28=corse(rif,28).filter(function(x){return x.km&&!x.parziale;}).map(function(x){return x.km;}), L=l28.length?Math.max.apply(null,l28):null;
+    var fuori={}; if(mon>t){ var W0=settimanaP(t); if(W0){ Object.keys(W0.giorni).forEach(function(q){ fuori[q]=W0.giorni[q].id; }); if(L!=null&&W0.sedute.LONG&&W0.giorni&&Object.keys(W0.giorni).some(function(q){return W0.giorni[q].id==="LONG"&&W0.giorni[q].stato==="previsto";})) L=Math.max(L,W0.sedute.LONG.km); } }
+    var ctx={run:RUN, stato:statoDi(t)}; if(L!=null&&mon<=addDays(t,7)) ctx.lungo28=L; if(mon<=t&&PIANO.weekOf(lun).n>3&&corse(rif,14).length<2) ctx.rientro=true;
+    var x={lun:lun,oggi:tk,giorni:giorni,agenda:agenda,vincoli:PN.vincoli,fissi:PN.fissi,prima:PN.prima,zona:corrente?zonaOggi():"none",fragile:corrente&&fragile(),fuori:fuori,ctx:ctx};
+    var sig=JSON.stringify([tk,giorni,agenda,PN.vincoli,PN.fissi,x.zona,x.fragile,ctx.lungo28,ctx.rientro,RUN,fuori]);
+    if(pnCache[lun]&&pnCache[lun].sig===sig) return pnCache[lun].r;
+    var r=PIANO.pianifica(x); r.cambi=[]; r.zona=x.zona;
+    if(mon<=addDays(t,7)){ // ricorda il piano e spiega solo i cambi veri
+      Object.keys(r.giorni).forEach(function(q){ if(q<tk) return; var g=r.giorni[q], id=g.stato==="previsto"||g.stato==="fatto"?g.id:null, era=PN.prima[q]||null;
+        if(corrente&&era&&era!==id&&g.stato!=="fatto"&&r.sedute[era]&&!r.fatte[era]){ var dove=Object.keys(r.giorni).filter(function(w){return r.giorni[w].id===era&&r.giorni[w].stato==="previsto";})[0]; r.cambi.push({id:era,da:q,a:dove||null}); }
+        if(id) PN.prima[q]=id; else delete PN.prima[q]; });
+      if(r.cambi.length) PN.cambi={k:tk,l:r.cambi.concat(PN.cambi&&PN.cambi.k===tk?PN.cambi.l.filter(function(c){return !r.cambi.some(function(n){return n.id===c.id;});}):[])};
+      PN.testi=PN.testi||{}; Object.keys(r.giorni).forEach(function(q){ if(q>=tk) PN.testi[q]=riassunto(r,q); }); Object.keys(PN.testi).forEach(function(q){ if(q<key(addDays(t,-2))) delete PN.testi[q]; });
+      store(LSN,PN); salvaStato();
     }
-    var remaining=(hmWeek(t)?(hmWeek(t).n===hmWeek(t).tot?["Q","RUN"]:["A","B","Q","RUN","LONG"]):["A","B","A2","RUN"]).filter(function(s){ return !done[s]; });
-    var rdy=readiness(t), lvl=rdy?rdy.lvl:"none", nowH=new Date().getHours();
-    var cands=[]; for(var i3=0;i3<7;i3++){ var d3=addDays(mon,i3), k3=key(d3);
-      if(map[k3]) continue;
-      if(k3===key(t) && nowH>=21){ map[k3]="WALK"; continue; }
-      cands.push(d3); }
-    var pairs=[]; remaining.forEach(function(sx){ cands.forEach(function(d4){ var k4=key(d4), I=info[k4], wk=d4.getDay()===0||d4.getDay()===6;
-      var sc=10-Math.min(I.busy,10)-(I.eve>1.5?3:0)-(I.volley?2:0)+(sx==="RUN"&&wk&&!hmWeek(d4)?2.5:0)+(sx==="A2"&&wk?1:0)+(sx==="LONG"&&wk?4:0)+(sx==="Q"&&!wk?1:0)
-        +(hmWeek(d4)&&(sx==="Q"||sx==="RUN"||sx==="LONG")?((d4.getDay()===0||d4.getDay()>=4)?2:-4):0); // da lunedì a mercoledì poco tempo: si corre da giovedì a domenica
-      if(k4===key(t)){ if(lvl==="red") sc-=12; else if(lvl==="yellow") sc-=2; if(nowH>=17) sc-=1; }
-      sc += (fixedId(d4)===sx ? 0.6 : 0); // a parità di agenda resta il giorno abituale
-      pairs.push({s:sx,k:k4,d:d4,sc:sc}); }); });
-    pairs.sort(function(a,b){ return b.sc-a.sc; });
-    var usedS={}, usedK={};
-    function clash(sx,d5){ if(sx==="Q"||sx==="LONG"){ var o2=sx==="Q"?"LONG":"Q"; return [-1,1].some(function(o){ return map[key(addDays(d5,o))]===o2; }); } if(sx!=="A"&&sx!=="A2") return false; var other=sx==="A"?"A2":"A"; return [-1,1].some(function(o){ return map[key(addDays(d5,o))]===other; }); }
-    pairs.forEach(function(pq){ if(usedS[pq.s]||usedK[pq.k]||clash(pq.s,pq.d)) return; map[pq.k]=pq.s; usedS[pq.s]=1; usedK[pq.k]=1; });
-    cands.forEach(function(d6){ if(!map[key(d6)]) map[key(d6)]= info[key(d6)].volley ? "VOLLEY" : "WALK"; });
-    var skipped=remaining.filter(function(sx){ return !usedS[sx]; });
-    wpCache={stamp:stamp,map:{days:map,info:info,skipped:skipped,mon:mon}};
-    return wpCache.map;
+    pnCache[lun]={sig:sig,r:r}; return r;
   }
-  function flexId(d){
-    var t=today(), e=entries[key(d)];
-    if(d<mondayOf(t)) return (e&&e.sess) || fixedId(d);
-    if(!cal || !cal.calendars || d>=addDays(mondayOf(t),7)) return (d<t && e&&e.sess) || fixedId(d);
-    return weekPlan().days[key(d)] || fixedId(d);
+  // versione compatta della seduta, salvata sul server per le notifiche
+  function riassunto(r,q){ var g=r.giorni[q], s=g.id&&r.sedute[g.id]; if(g.id==="GARA") return {id:"GARA",t:PIANO.RACE.name}; if(!s||g.stato==="fatto") return {id:g.stato==="fatto"?"FATTO":g.stato==="sport"?"SPORT":"RIPOSO",t:g.nome||""};
+    var B=MOTORE.bersagli(RUN,statoDi(today())), o={id:g.id,t:s.titolo,min:s.min,ora:PIANO.quando(g.quando),f:s.facile?1:0}, y=PIANO.adatta(g.id,r.sedute,"yellow","ok",B); if(s.tipo==="corsa") o.r=ritmiDi(s.testo); o.y=y.titolo; return o; }
+  // la seduta di un giorno, adattata a come sta oggi
+  function sedutaDi(d){
+    var W=settimanaP(d); if(!W) return null; var k=key(d), g=W.giorni[k], oggi=k===key(today()), S0=statoDi(today()), B=MOTORE.bersagli(RUN,S0), e=entries[k]||{}, o={W:W,g:g,s:null};
+    if(g.id&&W.sedute[g.id]) o.s= oggi&&g.stato==="previsto"&&!e.full ? PIANO.adatta(g.id,W.sedute,W.zona,S0.giudizio.liv,B) : W.sedute[g.id];
+    if(oggi&&g.stato==="riposo"&&W.zona==="red"){ var c=(PN.cambi&&PN.cambi.k===k?PN.cambi.l:[]).filter(function(x){return x.da===k;})[0], id=c?c.id:PIANO.ABIT[d.getDay()]; if(id&&W.sedute[id]){ o.s=PIANO.adatta(id,W.sedute,"red","ok",B); o.rec=true; } }
+    return o;
   }
+  // forma unica usata dal resto dell'app (voci da spuntare, scheda «adesso», registro)
   function plan(d){
-    var hw=hmWeek(d);
-    if(hw){
-      var id=flexId(d), core="2 giri: dead bug 8 per lato, plank 30–45\"";
-      if(isRace(d)) return {id:"RACE",title:"Gara: "+HM.race.name,dur:"circa 2 h",ex:["Si corre di sera: pranzo leggero, spuntino già provato 3 h prima","Primi 5 km a 5'45\", poi "+HM.race.pace,"Gel al km 8 e al km 15"],check:"Gara fatta"};
-      if(hw.n===hw.tot && d.getDay()===4) return Object.assign({},SESS.RUN,{dur:"25 min",ex:[hw.e+" · "+HM.paces.facile]});
-      if(id==="Q") return Object.assign({},SESS.Q,{title:soloFacile(hw.q)?"Corsa facile con allunghi":SESS.Q.title,ex:[hw.q,ritmiDi(hw.q)].concat(d.getDay()===4||d.getDay()===1?["Finisci almeno 1 ora prima della pallavolo"]:[])});
-      if(id==="LONG") return Object.assign({},SESS.LONG,{title:"Lungo: "+hw.l,ex:[hw.l,ritmiDi(hw.l),"Porta acqua oltre i 75'"]});
-      if(id==="RUN") return Object.assign({},SESS.RUN,{dur:"30–50 min",ex:[hw.e,ritmiDi(hw.e),core]});
-      if(id==="A"||id==="B") return Object.assign({},SESS[id],{dur:/mantenimento/.test(hw.f)&&id==="B"?"20 min":SESS[id].dur});
-      return SESS[id];
-    }
-    if(d<FIRST) return {title:"Si parte martedì", ex:["Oggi niente allenamento personale","Da domani spunta già le voci sul cibo"], rest:true};
-    return SESS[flexId(d)];
+    var o=sedutaDi(d); if(!o){ var e=entries[key(d)]||{}, v=SESS[e.sess]; return v?{id:e.sess,title:v.title,check:v.title+" fatta"}:{id:null,title:"Riposo",rest:true}; }
+    var g=o.g, s=o.s;
+    if(g.id==="GARA") return {id:"RACE",title:"Gara: "+PIANO.RACE.name,dur:"circa 2 h",check:"Gara fatta"};
+    if(g.stato==="fatto") return {id:g.id,title:s?s.titolo:g.id==="SPORT"?"Altro sport":"Allenamento",check:"Allenamento fatto",dur:""};
+    if(g.stato==="sport") return {id:"SPORT",title:g.nome||"Altro sport",check:(g.nome||"Sport")+" fatto"};
+    if(!s||o.rec||g.stato!=="previsto") return {id:null,title:o.rec?"Recupero":"Riposo",rest:true,walk:true};
+    return {id:g.id,title:s.titolo,dur:s.min+" min",check:s.titolo+(s.tipo==="forza"?" fatta":" fatto"),s:s};
   }
+  function ritmiDi(txt){
+    var B=MOTORE.bersagli(RUN,statoDi(today())), r=function(b){ return secTxt(b.passo[0])+"–"+secTxt(b.passo[1])+"/km"; }, f=PIANO.soloFacile(txt)&&!/salita/.test(txt), l=[(f?"Ritmo: ":"Tratti facili: ")+r(B.facile)];
+    if(/soglia/.test(txt)) l.push("soglia: "+r(B.soglia));
+    if(/RG/.test(txt)) l.push("ritmo gara: "+r(B.gara));
+    if(/forte rec/.test(txt)&&B.forte&&B.forte.passo) l.push("forte: "+r(B.forte));
+    if(/brillante/.test(txt)) l.push("brillante: veloce ma sciolto, senza guardare il ritmo");
+    if(/a tutta/.test(txt)) l.push("a tutta: il ritmo più alto che riesci a tenere uguale fino alla fine");
+    return l.join(" · ");
+  }
+  // scelte di Andrea sul piano
+  function piano(azione,k,extra){
+    if(azione==="no") { PN.vincoli[k]={tipo:"no"}; delete PN.fissi[k]; }
+    else if(azione==="sport") { PN.vincoli[k]={tipo:"sport",nome:(extra||"Altro sport").slice(0,30)}; delete PN.fissi[k]; }
+    else if(azione==="libera") { delete PN.vincoli[k]; delete PN.fissi[k]; }
+    else if(azione==="sposta") { Object.keys(PN.fissi).forEach(function(q){ if(PN.fissi[q]===extra&&key(mondayOf(fromKey(q)))===key(mondayOf(fromKey(k)))) delete PN.fissi[q]; }); delete PN.vincoli[k]; PN.fissi[k]=extra; }
+    else return false;
+    PN.at=Date.now(); pnCache={}; delete PN.cambi; watchUrl={}; watchFile={}; store(LSN,PN); salvaStato(); return true;
+  }
+  // copia sul server: serve alle notifiche e a non perdere niente se cambi telefono
+  function statoLocale(){ var reg={}, t=today(); for(var i=0;i<60;i++){ var k=key(addDays(t,-i)), e=entries[k]; if(!e) continue; var o={}; if(e.log&&e.log.min) o.log=e.log; if(e.c&&e.c.allen){ o.allen=1; if(e.sess) o.sess=e.sess; if(e.fatto) o.fatto=e.fatto; } if(Object.keys(o).length) reg[k]=o; } return {at:PN.at||0,vincoli:PN.vincoli,fissi:PN.fissi,prima:PN.prima,testi:PN.testi||{},run:RUN,registro:reg}; }
+  var statoInviato="";
+  function salvaStato(){ if(!syncToken()) return; clearTimeout(pnTimer); pnTimer=setTimeout(function(){ var b=JSON.stringify(statoLocale()); if(b===statoInviato) return; fetch("/api/stato",{method:"POST",headers:{authorization:"Bearer "+syncToken(),"content-type":"application/json"},body:b}).then(function(r){ if(r.ok) statoInviato=b; }).catch(function(){}); },1500); }
+  function leggiStato(){ if(!syncToken()) return; fetch("/api/stato",{headers:{authorization:"Bearer "+syncToken()},cache:"no-store"}).then(function(r){return r.ok?r.json():null;}).then(function(d){ if(!d||!d.stato) return; var S=d.stato, mod=false;
+      if((S.at||0)>(PN.at||0)){ PN.vincoli=S.vincoli||{}; PN.fissi=S.fissi||{}; PN.at=S.at; mod=true; }
+      if(S.run&&S.run.at&&S.run.at>(RUN.at||0)){ RUN=S.run; store(LSR,RUN); mod=true; }
+      Object.keys(S.registro||{}).forEach(function(k){ var o=S.registro[k], e=entry(k); if(o.log&&!e.log){ e.log=o.log; mod=true; } if(o.allen&&!e.c.allen&&e.c.allen!==false){ e.c.allen=true; e.sess=e.sess||o.sess; e.fatto=e.fatto||o.fatto; mod=true; } });
+      if(mod){ save(); store(LSN,PN); pnCache={}; render(); } }).catch(function(){}); }
   var BASE=[
     {k:"prot",b:"Proteine a ogni pasto",s:"Due palmi a pranzo e a cena"},
     {k:"verd",b:"Verdura a pranzo e a cena",s:"Metà del piatto"},
@@ -586,7 +591,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   ];
   var TIPS=[
     ["Cibo","Prepara stasera il pranzo di domani: è il modo più semplice per non mangiare di corsa."],
-    ["Allenamento","Prima settimana: conta solo esserci. Carichi facili."],
+    ["Allenamento","Il ritmo facile deve sembrarti quasi troppo lento: è così che si costruisce la mezza."],
     ["Testa","Prima di entrare in casa, 3 respiri lenti in macchina. Arrivi da Sofia più leggero."],
     ["Cibo","Colazione proteica: yogurt greco, uova o skyr. Arrivi a pranzo con meno fame."],
     ["Sonno","Con meno di 6 ore la fame sale. Oggi niente spesa a stomaco vuoto."],
@@ -595,8 +600,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     ["Testa","Scrivi una cosa che oggi è andata bene. Allena l'attenzione anche su quello."],
     ["Cibo","A cena parti dalla verdura, poi le proteine, poi pane o pasta."],
     ["Coppia","Dieci minuti senza telefono con tua moglie. Vicinanza senza aspettative."],
-    ["Allenamento","Giornata no? Versione minima: 2 giri di goblet squat, piegamenti, rematore."],
-    ["Sonno","Ultimo caffè entro le 15."],
+    ["Allenamento","Seduta saltata? Non si recupera: si va avanti con la prossima."],
+    ["Sonno","Ultimo caffè entro le 14."],
     ["Cibo","Peso ogni giorno, giudizio ogni settimana: guarda la media."],
     ["Testa","Nervoso al lavoro? Esci 5 minuti e cammina, poi decidi."],
     ["Cibo","Un bicchiere d'acqua prima di ogni pasto."],
@@ -610,8 +615,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     ["Sonno","Venti minuti prima di dormire: luci basse e niente mail."],
     ["Testa","Anche 5 minuti di meditazione contano. Vince la costanza."],
     ["Cibo","Al bar: panino con bresaola o tacchino e una spremuta."],
-    ["Allenamento","Settimana di scarico: meno serie, stessi carichi. Esci con energia."],
-    ["Bilancio","Fine blocco: guarda energia, sonno e peso medio. Poi chiedi al coach il passo successivo."]
+    ["Allenamento","Polpaccio o tendine che tira? Fermati e cammina: tre giorni persi valgono più di tre settimane."]
   ];
   function items(d){ var p=plan(d), l=[]; if(p.check) l.push({k:"allen",b:p.check,s:p.dur}); return l.concat(BASE); }
   function entry(k){ if(!entries[k]) entries[k]={c:{}}; if(!entries[k].c) entries[k].c={}; return entries[k]; }
@@ -824,7 +828,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var band={push:[75,100],green:[55,74],yellow:[40,54],red:[0,39]}[A.zone]; A.score=Math.max(band[0],Math.min(band[1],A.score));
     return A;
   }
-  var ZLAB={push:"Pronto: puoi spingere",green:"Allenamento normale",yellow:"Riduci l'intensità",red:"Giornata di recupero"};
+  var ZLAB={push:"Ben recuperato: segui il piano",green:"Recupero normale: segui il piano",yellow:"Riduci l'intensità",red:"Giornata di recupero"};
   function interpret(A){
     var t=[];
     t.push(A.F==="hrvAM" ? "HRV di riferimento: la misura del mattino con Respira 1' ("+A.amDays+" giorni nelle ultime 2 settimane)." : "HRV di riferimento: quella notturna"+(A.amDays?" (misure del mattino: "+A.amDays+" su 5 necessarie per passare a quelle)":"")+".");
@@ -841,54 +845,16 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(A.acwr!=null){ if(A.acwr>1.3) t.push("Carico della settimana "+Math.round((A.acwr-1)*100)+"% sopra la media delle ultime 4: aumento rapido, non aggiungere volume."); else if(A.acwr<0.7) t.push("Carico basso rispetto alle ultime settimane: c'è margine per allenarti di più."); }
     return t;
   }
+  // Consigli sul recupero. La seduta la decide solo il piano.
   function prescribe(d,A){
-    var g=d.getDay(), z=A?A.zone:"green", r={title:"",items:[],extra:[]};
-    var pid=(plan(d)||{}).id, strength = pid==="A"||pid==="B"||pid==="A2", run = pid==="RUN", volley = pid==="VOLLEY", hw=hmWeek(d);
-    if(hw && (pid==="Q"||pid==="LONG"||pid==="RUN")){
-      var P2=HM.paces;
-      if(pid==="Q"){
-        if(z==="push"){ r.title="Qualità: come da piano, puoi spingere"; r.items=[hw.q].concat(soloFacile(hw.q)?[]:["Se le ripetute escono facili, +1 ripetizione"],[ritmiDi(hw.q)]); }
-        else if(z==="green"){ r.title="Qualità come da piano"; r.items=[hw.q,ritmiDi(hw.q),"Riscaldamento e defaticamento facili, sempre"]; }
-        else if(z==="yellow"){ r.title="Qualità rimandata"; r.items=["Oggi corsa facile di pari durata: "+hw.e,"Ritmo "+P2.facile,"La qualità la recuperi solo se domani sei verde e il lungo non è il giorno dopo"]; }
-        else { r.title="Niente corsa oggi"; r.items=["Camminata 30'","Mobilità 10': anche, polpacci, caviglie","La qualità di questa settimana salta: non si ammassa"]; }
-      } else if(pid==="LONG"){
-        if(z==="push"||z==="green"){ r.title="Lungo: "+hw.l; r.items=[ritmiDi(hw.l),"Bevi ogni 20–25' oltre l'ora; prova qui gel e colazione della gara","Ultimi 10' devono essere i più sciolti"]; }
-        else if(z==="yellow"){ r.title="Lungo accorciato"; r.items=["Circa il 25% in meno di "+hw.l+", tutto facile","Niente parti a ritmo gara oggi","Se domani sei verde puoi spostarlo a domani intero"]; }
-        else { r.title="Lungo rimandato"; r.items=["Oggi camminata 30' + mobilità","Lungo spostato a domani se sarai giallo o verde","Se salta, la settimana va bene lo stesso"]; }
-      } else {
-        if(z==="push"||z==="green"){ r.title="Corsa facile"; r.items=[hw.e,ritmiDi(hw.e),z==="push"?"Puoi aggiungere 4 allunghi da 20\" alla fine":"Se respiri a frasi corte, rallenta","Core: dead bug e plank, 2 giri"]; }
-        else if(z==="yellow"){ r.title="Corsa facile corta"; r.items=["20–25' facilissimi, oppure camminata veloce","Niente allunghi"]; }
-        else { r.title="Niente corsa oggi"; r.items=["Camminata 30'","Mobilità 10'"]; }
-      }
-      if(zones() && z!=="red"){
-        var Lz=statoDi(d).soglia; if(Lz && (pid!=="Q" || z==="yellow" || soloFacile(hw.q))) r.items.push("Controllo: resta sotto "+Math.round(Lz.bpm*0.89)+" battiti; se li superi, rallenta");
-      }
-    } else if(strength){
-      var main = pid==="B" ? "sull'affondo indietro" : "sul goblet squat";
-      if(z==="push"){ r.title="Forza: spingi"; r.items=["Sessione completa, recuperi 90\"","+1 serie "+main+", RPE 8 (1 ripetizione in riserva)","Se l'ultima serie esce facile: +1–2 kg la prossima volta"]; }
-      else if(z==="green"){ r.title="Forza: come da piano"; r.items=["Serie previste, RPE 7 (2 ripetizioni in riserva)","Recuperi 60–90\"","Tecnica pulita, niente cedimento"]; }
-      else if(z==="yellow"){ r.title="Forza: versione ridotta"; r.items=["1 serie in meno per esercizio, RPE 6","Tempo controllato 3\" in discesa: stimolo senza fatica","Salta la funicella o fai 3 × 30\" leggeri"]; }
-      else { r.title="Recupero attivo"; r.items=["Camminata 20–30' a passo svelto","Mobilità 10': anche, torace, caviglie","Respirazione 4–6 per 3' (su Mo)"]; }
-    } else if(run){
-      if(z==="push"){ r.title="Corsa: qualità leggera"; r.items=["40' facili","Poi 6 allunghi da 20\" in progressione, recupero camminando","Riesci a parlare per tutta la parte facile"]; }
-      else if(z==="green"){ r.title="Corsa facile"; r.items=["35–40' a ritmo di conversazione (zona 2)","Se respiri a frasi corte, rallenta","Core 2 giri a fine corsa"]; }
-      else if(z==="yellow"){ r.title="Corsa breve"; r.items=["25–30' molto facili, oppure camminata veloce","Niente allunghi né salite"]; }
-      else { r.title="Niente corsa oggi"; r.items=["Camminata 30', anche con Sofia nel passeggino","Mobilità 10'"]; }
-    } else if(volley){
-      var fw=(cal&&cal.calendars&&key(d)===key(today()))?freeWindows(key(d)).filter(function(w){ return +((w.match(/\((\d+)'\)/)||[])[1]||0)>=50; }):[];
-      r.title=fw.length?"Pallavolo stasera, pomeriggio libero":"Serata di pallavolo";
-      r.items=fw.length?[(z==="red"?"Solo camminata 30' e mobilità":z==="yellow"?"Corsa facile 30' o forza parte alta 30', RPE 6":"Corsa facile 30–40' o forza parte alta e core 35'")+" nella finestra "+fw[0].replace(/ \(.*\)/,"")+", finendo almeno 1 ora prima della pallavolo","Spuntino 60–90' prima della pallavolo: banana + yogurt greco"]:((cal&&cal.calendars)?["Giornata piena: la sera alleni la squadra, oggi va bene così"]:["Se nel pomeriggio hai un'ora libera: corsa facile 30' o forza parte alta e core, finendo 1 ora prima della pallavolo"]).concat(["Spuntino 60–90' prima: banana + yogurt greco"]);
-      if(z==="red"||z==="yellow") r.items.push("Durante il lavoro dimostra poco: oggi la tua energia è limitata");
-    } else {
-      r.title = z==="push"?"Riposo attivo + core":"Riposo attivo"; r.items=["Camminata 30' a passo svelto","10' di mobilità"].concat(z==="push"?["Core extra: 3 giri dead bug 8 + plank 40\""]:[]);
-    }
+    var z=A?A.zone:"green", r={extra:[]};
     if(A){
-      if(A.hrvOnly) r.extra.push("HRV basso ma gli altri segnali sono buoni: allenati, cambiando sistema rispetto a ieri (dopo corsa o ripetute → forza; dopo forza pesante → aerobico facile).");
+      if(A.hrvOnly) r.extra.push("Solo l'HRV è basso, gli altri segnali sono buoni: la seduta resta, ascolta le gambe nei primi 10 minuti.");
       if(A.sleep!=null && A.sleep<6) r.extra.push("Notte corta: allenati prima delle 21, caffè entro le 14, pisolino di 15–20' se riesci.");
-      if(A.acwr!=null && A.acwr>1.3) r.extra.push("Carico in crescita rapida: questa settimana non aggiungere serie o minuti.");
-      if(A.cv!=null && A.cv>25) r.extra.push("HRV instabile: privilegia la costanza, niente test o massimali.");
-      if(A.belowDays>=3) r.extra.push("HRV sotto la norma per "+A.belowDays+" giorni su 7: valuta 3–4 giorni di scarico (metà volume).");
-      if(A.baseState==="sopra" && (A.rhrDelta==null||A.rhrDelta<=0) && z!=="red") r.extra.push("Buon adattamento: è il momento giusto per progredire i carichi.");
+      if(A.acwr!=null && A.acwr>1.3) r.extra.push("Il carico sta salendo in fretta: fai le sedute del piano e niente di più.");
+      if(A.cv!=null && A.cv>25) r.extra.push("HRV instabile: conta la regolarità del sonno, per quanto Sofia lo permette.");
+      if(A.belowDays>=3) r.extra.push("HRV sotto la norma per "+A.belowDays+" giorni su 7: finché resta così il piano toglie l'intensità e tiene solo il facile.");
+      if(A.baseState==="sopra" && (A.rhrDelta==null||A.rhrDelta<=0) && z!=="red" && !(A.acwr>1.3)) r.extra.push("Stai assorbendo bene il lavoro: si continua così.");
       if(A.debt!=null && A.debt>=8) r.extra.push("Debito di sonno alto: se possibile organizza una notte intera di recupero (turno notturno a tua moglie, ricambi il favore).");
     }
     return r;
@@ -912,7 +878,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(!hasCheckin(e)) return {l:"Adesso",t:"Fai il check-in",d:"Tre tocchi: umore, energia, sonno. Il piano si adatta.",b:'<button class="btn dark" data-act="checkin">Inizia</button>'};
     var c=e.c||{};
     var rdy=readiness(current);
-    if(p.check && !c.allen && h>=17 && h<23) return {l:"Stasera",t:p.title,d:(rdy&&rdy.lvl==="red")?"Readiness rosso: camminata di 20–30 minuti e mobilità. Conta come fatto.":(rdy&&rdy.lvl==="yellow")?"Readiness giallo: una serie in meno e niente cedimento.":lowDay(e,rdy)?"Energia bassa: fai la versione minima, 10 minuti.":"Venti minuti e hai fatto. Metti la musica e parti.",b:'<button class="btn dark" data-act="done-allen">Fatto!</button>'};
+    if(p.check && !c.allen && h>=17 && h<23) return {l:"Stasera",t:p.title,d:"Se la giornata è andata lunga, fanne metà: conta lo stesso.",b:'<button class="btn dark" data-act="done-allen">Fatto!</button>'};
     if(h<11) return {l:"Stamattina",t:"Colazione proteica",d:"Yogurt greco, uova o skyr. E prepara la borraccia.",b:''};
     if(h<15) return {l:"A pranzo",t:"Proteine + verdura",d:"Seduto, senza fretta. Un pugno di carboidrati.",b:''};
     if(h<18) return {l:"Pomeriggio",t:"Spuntino furbo",d:(current.getDay()===1||current.getDay()===4)?"Prima della pallavolo: banana + yogurt greco.":"Frutto + 25 g di frutta secca. Bevi.",b:''};
@@ -921,52 +887,94 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   }
 
   // ---------- OGGI ----------
-  // mostra solo i ritmi che servono in quella seduta: il ritmo gara non deve comparire in una corsa facile
-  function soloFacile(txt){ return !/soglia|RG|brillante|tutta|salita/.test(txt); }
-  function ritmiDi(txt){
-    var P=HM.paces, B=MOTORE.bersagli(RUN,statoDi(today())), r=function(b){ return secTxt(b.passo[0])+"–"+secTxt(b.passo[1])+"/km"; }, l=[(soloFacile(txt)?"Ritmo di oggi: ":"Tratti facili: ")+r(B.facile)];
-    if(/soglia/.test(txt)) l.push("soglia: "+r(B.soglia));
-    if(/RG/.test(txt)) l.push("RG (ritmo gara): "+r(B.gara));
-    return l.join(" · ");
+  // ---------- SCHEDA DI OGGI ----------
+  function righeSeduta(s){
+    if(s.tipo==="corsa"&&s.passi) return MOTORE.descrivi(s.passi);
+    return s.righe||[];
+  }
+  function dettagliSeduta(s,g){
+    return (s.motivo?'<div class="small" style="font-weight:700">'+esc(s.motivo)+'</div>':'')+
+      '<ul>'+righeSeduta(s).map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul>'+
+      (function(){ var x=s.tipo==="corsa"&&s.testo?ritmiDi(s.testo).split(" · ").filter(function(y){return /^(brillante|a tutta)/.test(y);}).join(" · "):""; return x?'<div class="small">'+esc(cap(x))+'</div>':''; })()+
+      (s.tipo==="forza"?'<div class="small">Recuperi 60–90 secondi. Fermati quando ti restano 2–3 ripetizioni. Se è facile, rallenta la discesa prima di aggiungere peso.</div>':'')+
+      (g&&g.avviso?'<div class="small" style="font-weight:700">'+esc(g.avviso)+'</div>':'');
+  }
+  function renderTrain(e,t){
+    var tr=document.getElementById("train"), d=current, k=key(d), oggi=k===key(t), passato=d<t, o=sedutaDi(d);
+    if(!o){ var pv=plan(d); tr.className="card train rest"; tr.innerHTML='<div class="label">Allenamento</div><h2>'+esc(pv.title)+'</h2>'; tr.insertAdjacentHTML("beforeend", feedbackHTML(e)+logFormHTML(e,pv)); return; }
+    var g=o.g, s=o.s, W=o.W, lab=oggi?"Oggi":cap(GIORNI[d.getDay()])+" "+d.getDate(), h='', sposta=(PN.cambi&&PN.cambi.k===k&&oggi?PN.cambi.l:[]).filter(function(c){return c.da===k;})[0];
+    var volley=evsOn(k).some(function(x){return evKind(x)==="volley"&&+x.start.slice(11,13)>=16;});
+    tr.className="card train"+(g.stato==="previsto"&&!o.rec&&(s||g.id==="GARA")?"":" rest");
+    if(g.id==="GARA"){
+      h='<div class="label">'+lab+' · gara</div><h2>'+esc(PIANO.RACE.name)+'</h2><ul><li>Pranzo leggero di carboidrati, spuntino già provato 3 ore prima</li><li>Riscaldamento 10 minuti facili e 3 allunghi</li><li>Primi 5 km a 5\'45"/km: devi sentirti trattenuto</li><li>Dal 5° al 16° km a ritmo gara, regolare</li><li>Ultimi 5 km: quello che resta</li><li>Gel al km 7 e al km 14, acqua a ogni ristoro</li></ul>';
+    } else if(g.stato==="fatto"){
+      h='<div class="label">'+lab+' · fatto ✓</div><h2>'+esc(s?s.titolo:g.id==="SPORT"?"Altro sport":"Allenamento extra")+'</h2>';
+      var S0=statoDi(t); logsOf(k).forEach(function(x){ var pr=g.id==="Q"&&s&&s.facile?"RUN":g.id, R1=MOTORE.leggi(x,S0,x.tipo==="corsa"&&/^(RUN|Q|LONG)$/.test(pr)?pr:null); h+='<div class="small">'+esc(R1.note.join(" "))+'</div>'; });
+      if(oggi){ var dm=sedutaDi(addDays(t,1)); if(dm) h+='<div class="small"><b>Domani:</b> '+esc(dm.g.id==="GARA"?"la gara":dm.s&&dm.g.stato==="previsto"?dm.s.titolo+(dm.g.quando?", "+PIANO.quando(dm.g.quando):""):dm.g.stato==="sport"?dm.g.nome:"riposo")+'</div>'; }
+    } else if(g.stato==="sport"){
+      h='<div class="label">'+lab+'</div><h2>'+esc(g.nome||"Altro sport")+'</h2><div class="small">Vale come seduta intensa: niente corsa oggi, e domani facile o riposo. Scaldati 10 minuti e bevi.</div>'+(oggi?'<div class="row"><button class="btn light" data-act="done-allen">Fatto ✓</button></div>':'');
+    } else if(s&&(g.stato==="previsto"||o.rec)){
+      h='<div class="label">'+lab+' · '+esc(s.tipo==="recupero"?"recupero":s.tipo==="forza"?"forza":g.id==="LONG"?"lungo":g.id==="Q"&&!s.facile?"qualità":"corsa facile")+'</div><h2>'+esc(s.titolo)+'</h2><div class="meta"><span>'+s.min+' min</span>'+(s.km?'<span>'+vg(s.km,s.km%1?1:0)+' km</span>':'')+(g.quando&&s.tipo!=="recupero"?'<span>'+PIANO.quando(g.quando)+'</span>':'')+'</div>'+
+        '<div class="small" style="opacity:.95">'+esc(s.scopo)+'</div>'+dettagliSeduta(s,g);
+      if(o.rec&&sposta) h+='<div class="small"><b>'+esc(W.sedute[sposta.id].titolo)+':</b> '+(sposta.a?"spostato a "+GIORNI[fromKey(sposta.a).getDay()]:"questa settimana salta. Va bene così")+'.</div>';
+      if(volley&&s.tipo==="corsa"&&!o.rec) h+='<div class="small">Stasera alleni: finisci almeno un\'ora prima.</div>';
+      if(!passato&&!o.rec) h+=watchHTML(d);
+      if(oggi) h+='<div class="row" style="display:flex;gap:8px;flex-wrap:wrap">'+(e.c&&e.c.allen?'<span class="small"><b>Fatto ✓</b></span>':'<button class="btn light" data-act="done-allen">Fatto ✓</button><button class="btn light" data-act="done-other">Ho fatto altro</button>')+(s.adattata&&!e.full?'<button class="btn light" data-act="full">Mi sento bene: seduta intera</button>':e.full?'<button class="btn light" data-act="unfull">Torna alla versione adattata</button>':'')+'</div>';
+    } else {
+      h='<div class="label">'+lab+'</div><h2>'+(g.stato==="saltato"?esc((s?s.titolo:"Seduta")+": saltata"):"Riposo")+'</h2><div class="small">'+(g.stato==="saltato"?"Capita. Il piano si è già riorganizzato, non serve recuperare.":volley?"Stasera alleni la squadra: sei già in piedi e attivo. Spuntino 60–90 minuti prima.":"Fa parte del piano: è quando ti fermi che il corpo si adatta. Se hai voglia, 20–30 minuti di camminata.")+'</div>'+(oggi?'<div class="row"><button class="btn light" data-act="done-other">Ho fatto altro</button></div>':'');
+    }
+    tr.innerHTML=h; tr.insertAdjacentHTML("beforeend", feedbackHTML(e)+logFormHTML(e, plan(d)));
+  }
+  // ---------- LA SETTIMANA ----------
+  function rigaGiorno(W,k){
+    var g=W.giorni[k], d=fromKey(k), tk=key(today()), s=g.id&&W.sedute[g.id], oggi=k===tk, ap=pnAperto===k, od=oggi?sedutaDi(d):null; if(od&&od.s&&g.stato==="previsto") s=od.s;
+    var nome=g.id==="GARA"?"GARA · Jesolo":s&&g.stato!=="riposo"?s.titolo:g.stato==="sport"?g.nome||"Altro sport":g.stato==="fatto"?(g.id==="SPORT"?"Altro sport":"Allenamento extra"):g.stato==="bloccato"?"Non disponibile":"Riposo";
+    var sub=g.stato==="fatto"?"fatto ✓":g.stato==="saltato"?"saltato":g.stato==="previsto"&&s?[s.min+" min",s.km?vg(s.km,s.km%1?1:0)+" km":"",g.quando&&s.tipo!=="recupero"?"ore "+PIANO.quando(g.quando).split("–")[0]:"",g.fisso&&s.tipo!=="recupero"?"scelto da te":""].filter(Boolean).join(" · "):holidayName(d)||"";
+    var h='<div class="ev'+(k<tk?' past':'')+(oggi?' nowev':'')+'"><time>'+cap(GIORNI[d.getDay()]).slice(0,3)+' '+d.getDate()+'</time><div style="flex:1;min-width:0"><button data-pg="'+k+'" aria-expanded="'+ap+'" style="all:unset;cursor:pointer;display:block;width:100%"><b>'+esc(nome)+'</b><span class="s">'+esc(sub)+'</span></button>';
+    if(ap){
+      h+='<div style="margin-top:8px;display:flex;flex-direction:column;gap:8px">'+(s&&g.stato!=="riposo"?'<div class="small">'+esc(s.scopo||"")+'</div><div class="small det">'+dettagliSeduta(s,g)+'</div>':'');
+      if(k>=tk&&g.stato!=="fatto"&&g.id!=="GARA"){
+        var b=function(a,l,x){ return '<button class="btn ghost" style="min-height:40px;padding:0 12px;font-size:15px" data-pn="'+a+'" data-k="'+k+'"'+(x?' data-x="'+esc(x)+'"':'')+'>'+esc(l)+'</button>'; }, r='';
+        if(g.stato==="previsto"&&g.id&&W.w.n<W.w.tot) Object.keys(W.giorni).sort().forEach(function(q){ if(q!==k&&q>=tk&&W.giorni[q].stato!=="fatto"&&W.giorni[q].id!=="GARA") r+=b("sposta","→ "+GIORNI[fromKey(q).getDay()].slice(0,3),q+"|"+g.id); });
+        if(r) h+='<div class="small muted">Sposta questa seduta</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+r+'</div>';
+        h+='<div style="display:flex;gap:6px;flex-wrap:wrap">'+(g.stato==="bloccato"||g.stato==="sport"||g.fisso?b("libera","Togli la scelta"):'')+(g.stato!=="bloccato"?b("no","Quel giorno non posso"):'')+(g.stato!=="sport"?b("sport","Faccio altro sport"):'')+'</div>';
+      }
+      h+='</div>';
+    }
+    return h+'</div></div>';
+  }
+  function renderSettimana(){
+    var wc=document.getElementById("weekcard"), t=today(), W=settimanaP(current); if(!W){ wc.classList.add("hidden"); return; }
+    var corr=key(mondayOf(current))===key(mondayOf(t)), ks=Object.keys(W.giorni).sort(), LB={LONG:"lungo",Q:"qualità",RUN:"corsa facile",A:"forza A",B:"forza B"}, c=corr&&PN.cambi&&PN.cambi.k===key(t)?PN.cambi.l:[];
+    var fuori=W.fuori.filter(function(id){return W.sedute[id];});
+    wc.innerHTML='<div class="label">Settimana '+W.w.n+' di '+W.w.tot+' · '+esc(W.w.fase)+' · circa '+W.km+' km</div><h2>'+(corr?"La tua settimana":"Settimana dal "+fromKey(ks[0]).getDate()+" "+MESI[fromKey(ks[0]).getMonth()])+'</h2>'+(W.w.nota?'<div class="small">'+esc(W.w.nota)+'</div>':'')+
+      (c.length?'<div class="small" style="color:var(--gold)">'+c.map(function(x){ return "Cambiato oggi: "+(LB[x.id]||x.id)+(x.a?" da "+GIORNI[fromKey(x.da).getDay()]+" a "+GIORNI[fromKey(x.a).getDay()]:" non entra più questa settimana"); }).map(esc).join("<br>")+'</div>':'')+
+      '<div class="agenda">'+ks.map(function(k){return rigaGiorno(W,k);}).join("")+'</div>'+
+      (fuori.length&&corr?'<div class="small muted">Non entra: '+fuori.map(function(id){return LB[id];}).join(", ")+(fuori.indexOf("LONG")>=0?'. Il lungo salta questa settimana: riprende dalla prossima, senza recuperarlo.':'. Va bene così: contano prima il lungo, poi la qualità.')+'</div>':'')+
+      '<div class="small muted">Tocca un giorno per i dettagli o per spostarlo.</div>'+
+      (corr&&PIANO.weekOf(key(addDays(mondayOf(t),7)))?(function(){ var N=settimanaP(addDays(t,7)); return '<details'+(pnAperto&&N.giorni[pnAperto]?' open':'')+'><summary class="small">Settimana prossima · '+esc(N.w.fase)+' · circa '+N.km+' km</summary><div class="agenda" style="margin-top:8px">'+Object.keys(N.giorni).sort().map(function(k){return rigaGiorno(N,k);}).join("")+'</div></details>'; })():'')+
+      '<details><summary class="small">Da qui a Jesolo</summary>'+stradaHTML()+'</details>';
+    wc.classList.remove("hidden");
+  }
+  function stradaHTML(){
+    var ora=PIANO.weekOf(key(today())), h='<table class="small" style="width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums"><tr style="text-align:left"><th>Dal</th><th>Qualità</th><th style="text-align:right">Lungo</th><th style="text-align:right">Km</th></tr>', fase="";
+    PIANO.WEEKS.forEach(function(_,i){ var lun=MOTORE.shift(PIANO.START,i*7), w=PIANO.weekOf(lun), S=PIANO.sedute(w,{run:RUN,stato:statoDi(today())}), q=fromKey(lun), km=0; ["LONG","Q","RUN"].forEach(function(x){ if(S[x]) km+=S[x].km; });
+      if(w.fase!==fase){ fase=w.fase; h+='<tr><td colspan="4" style="padding-top:10px;color:var(--gold);font-weight:700">'+esc(fase)+'</td></tr>'; }
+      h+='<tr'+(ora&&ora.n===w.n?' style="font-weight:800"':ora&&w.n<ora.n?' style="opacity:.5"':'')+'><td style="white-space:nowrap;vertical-align:middle">'+q.getDate()+' '+MESI[q.getMonth()].slice(0,3)+'</td><td>'+esc(S.Q.titolo)+'</td><td style="text-align:right;white-space:nowrap">'+(S.LONG?(/Test/.test(S.LONG.titolo)?"test 10 km":vg(S.LONG.km)+" km"):"GARA")+'</td><td style="text-align:right">'+Math.round(km)+'</td></tr>'; });
+    return h+'</table>';
   }
   function renderOggi(){
     var k=key(current), e=entries[k]||{c:{}}, p=plan(current), t=today(), isT=k===key(t);
     document.getElementById("date").textContent=(isT?"Oggi · ":"")+cap(GIORNI[current.getDay()])+" "+current.getDate()+" "+MESI[current.getMonth()];
     var w=weekOf(current);
     var hwc=hmWeek(current);
-    document.getElementById("weekchip").textContent= hwc ? "Mezza · settimana "+hwc.n+" di "+hwc.tot+" · "+hwc.fase : "Blocco "+blockOf(current)+" · Settimana "+w+" di 4";
-    document.getElementById("next").disabled = k>=key(t);
+    document.getElementById("weekchip").textContent= hwc ? "Jesolo · "+hwc.giorniAllaGara+" giorni · settimana "+hwc.n+" di "+hwc.tot : "Blocco "+blockOf(current)+" · Settimana "+w+" di 4";
+    document.getElementById("next").disabled = k>=key(addDays(t,13));
     var f=FRASI[Math.max(0,dayIndex(current))%FRASI.length];
     document.getElementById("phrase").innerHTML=esc(f[0])+" <em>"+esc(f[1])+"</em>";
 
     var rdy=readiness(current), lv=rdy?rdy.lvl:"none";
-    var low = p.check && !p.walk && lowDay(e,rdy) && !e.full;
-    var red = p.check && !p.walk && lv==="red" && !e.full;
-    var ylw = p.check && !p.walk && lv==="yellow" && !low && !red;
-    if(red){ p={title:"Recupero attivo",dur:"20–30 min",ex:["Camminata a passo svelto, anche con Sofia","5' di mobilità: anche, torace, caviglie","3' di respirazione lenta su Mo"],check:p.check,minima:true,walkish:true}; }
-    else if(low){ p={title:"Versione minima",dur:"10 min",ex:MIN,check:p.check,minima:true}; }
-    var hw0=hmWeek(current), caricoAlto=!!hw0 && p.id==="Q" && !red && !low && !ylw && statoDi(current).giudizio.liv==="rischio";
-    if(hw0 && p.id==="Q" && (ylw||caricoAlto)) p=Object.assign({},p,{title:"Corsa facile",dur:"30–40 min",ex:[hw0.e,ritmiDi(hw0.e)].concat(p.ex.slice(2))});
-    else if(hw0 && p.id==="LONG" && ylw){ var kmR=Math.round((parseFloat(hw0.l)||8)*0.75); p=Object.assign({},p,{title:"Lungo ridotto: "+kmR+" km facili",ex:[kmR+" km, tutto facile",ritmiDi("")].concat(p.ex.slice(2))}); }
-    var hwT=hmWeek(current), isRun = !!hwT && ["Q","LONG","RUN","RACE"].indexOf(p.id)>=0;
-    var meta = isRun ? (ylw ? (p.id==="Q"?"Giallo: oggi diventa corsa facile":p.id==="LONG"?"Giallo: accorcia del 25%, tutto facile":"Giallo: 20–25' facili") : caricoAlto ? "Carico alto: niente qualità oggi" : "Settimana "+hwT.n+" · circa "+hwT.km+" km totali") : ylw ? (current.getDay()===0?"Max 30', tutto a ritmo di conversazione":"1 serie in meno · niente cedimento") : (rdy&&rdy.push&&p.check&&!p.walk ? serie(current)+" · spingi: +1 serie" : serie(current));
-    var tr=document.getElementById("train");
-    tr.className="card train"+(p.rest||p.walk||p.walkish?" rest":"");
-    tr.innerHTML='<div class="label">'+(p.rest?"Oggi":"Allenamento di oggi")+'</div><h2>'+esc(p.title)+'</h2>'+
-      (p.rest?'':'<div class="meta">'+(p.dur?'<span>'+esc(p.dur)+'</span>':'')+(p.walk||p.walkish?'':'<span>'+esc(meta)+'</span>')+'</div>')+
-      '<ul>'+p.ex.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul>'+
-      (p.minima?'<button class="btn light" data-act="full">Mi sento meglio: sessione completa</button>':(p.rest||p.walk?'':isRun?'<div class="small" style="opacity:.9">Giornata no? 20\' facilissimi o camminata veloce. Conta.'+(hwT.nota?' · '+esc(hwT.nota):'')+'</div>':'<div class="small" style="opacity:.9">Giornata no? 2 giri di goblet squat 10, piegamenti 8, rematore 10 per lato. Conta.</div>'));
-    // allenamento generato dal coach (specifico per readiness, sonno, allenamenti recenti e agenda)
-    var isTodayView = key(current)===key(t);
-    if(e.gen && e.gen.w){ renderGen(tr, e.gen.w); }
-    else if(isTodayView){
-      tr.insertAdjacentHTML("beforeend", '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn dark" data-act="gen">'+(genBusy?"Il coach sta preparando la seduta…":"Crea l\'allenamento di oggi su misura")+'</button></div>'+(genErr?'<div class="small">'+esc(genErr)+'</div>':''));
-      if(!genBusy && !genErr && !genTried[key(t)] && new Date().getHours()>=5){ genTried[key(t)]=1; setTimeout(function(){ if(!weekToday() && !weekBusy) genWeek("", function(){ genWorkout(""); }); else genWorkout(""); },300); }
-    }
-    var giaFatto=isTodayView && ((e.h&&e.h.wlog)||[]).some(function(x){return x.min>=20;});
-    if(!(e.c&&e.c.allen) && !giaFatto && isTodayView && !red && !(low&&!e.gen)) tr.insertAdjacentHTML("beforeend", watchHTML(current));
-    if(!(e.c&&e.c.allen) && isTodayView && p.check) tr.insertAdjacentHTML("beforeend",'<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn light" data-act="done-allen">Fatto ✓</button><button class="btn light" data-act="done-other">Ho fatto altro</button></div>');
-    tr.insertAdjacentHTML("beforeend", feedbackHTML(e)+logFormHTML(e, plan(current)));
+    renderTrain(e,t);
 
     var nc=nowCard(e,plan(current)), nel=document.getElementById("now");
     nel.classList.toggle("hidden",!nc);
@@ -995,7 +1003,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(H.sleep!=null && H.sleep<6 && lv!=="red") note+=" Notte spezzata: con Sofia è normale, conta di più come risponde il cuore.";
       rc.className="card ready "+lv;
       var AA=rdy.A, scoreTxt = AA ? '<div style="display:flex;align-items:baseline;gap:8px"><b style="font-family:var(--display);font-size:44px;line-height:1">'+AA.score+'</b><span class="small muted">/100 recupero · '+ZLAB[AA.zone]+'</span></div>' : '';
-      rc.innerHTML='<div class="label">Readiness · Apple Salute</div><div class="lvl"><span class="dot"></span><h2>'+RLAB[lv][0]+(rdy.push?" +":"")+'</h2></div><div style="font-weight:600">'+(rdy.push?"Pronto: oggi puoi spingere un po' di più.":RLAB[lv][1])+'</div>'+scoreTxt+
+      rc.innerHTML='<div class="label">Readiness · Apple Salute</div><div class="lvl"><span class="dot"></span><h2>'+RLAB[lv][0]+(rdy.push?" +":"")+'</h2></div><div style="font-weight:600">'+(rdy.push?"Ben recuperato: fai la seduta del piano, senza aggiungere altro.":RLAB[lv][1])+'</div>'+scoreTxt+
         '<div class="stats">'+s1+s2+s3+'</div><div class="small muted">'+esc(note)+((rdy.A||rdy.bh)?' Media 7 giorni: HRV '+Math.round(rdy.A?rdy.A.base7:rdy.bh)+(rdy.br?', FC '+Math.round(rdy.br):'')+'.':'')+'</div>'+
         (H.wk&&H.wk.length?'<div class="small">Allenamenti registrati: '+esc(H.wk.join(", "))+'</div>':'')+runLine+
         '<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
@@ -1007,55 +1015,16 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var adv=document.getElementById("advice");
     if(rdy && rdy.A){
       var P=prescribe(current,rdy.A), it=interpret(rdy.A);
-      // se oggi c'è la seduta preparata dal coach, il consiglio parla di quella (niente due programmi diversi)
-      if(key(current)===key(t) && e.gen && e.gen.w && !e.full){
-        var zz=rdy.A.zone, gt=e.gen.w.titolo||"seduta del coach";
-        P={title:"Oggi: "+gt, items: zz==="push"?["Readiness alta: puoi spingere un po', RPE 8","Se la seduta ti sembra facile, aggiungi una serie o qualche minuto"]:zz==="green"?["Readiness buona: seduta come scritta sotto, RPE 7"]:zz==="yellow"?["Readiness media: tieni RPE 6, una serie in meno o -20% di durata","Niente cedimento, niente ritmi forti"]:["Readiness bassa: solo recupero attivo, anche se la seduta sotto prevede di più"], extra:P.extra};
-      }
-      adv.innerHTML='<div class="label">Il consiglio di oggi</div><h2>'+esc(P.title)+'</h2><ul class="plain">'+P.items.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul>'+
-        (P.extra.length?'<div class="small" style="display:flex;flex-direction:column;gap:6px">'+P.extra.map(function(x){return '<div>→ '+esc(x)+'</div>';}).join("")+'</div>':'')+
+      adv.innerHTML='<div class="label">Recupero</div><h2>'+esc(ZLAB[rdy.A.zone])+'</h2>'+
+        (P.extra.length?'<ul class="plain">'+P.extra.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul>':'<div class="small muted">Nessun segnale da correggere: segui la seduta di oggi.</div>')+
         (it.length?'<details><summary class="small">Perché: analisi HRV</summary><div class="small muted" style="display:flex;flex-direction:column;gap:6px;margin-top:8px">'+it.map(function(x){return '<div>'+esc(x)+'</div>';}).join("")+'</div></details>':'')+
         '<a class="btn ghost" href="#coach" data-act="talk-hrv">Chiedi al coach</a>';
       adv.classList.remove("hidden");
     } else adv.classList.add("hidden");
-    var WT=weekToday(), hT2=hOf(t);
-    if(key(current)===key(t) && !weekBusy && !weekErr && new Date().getHours()>=5 && (!WT || (!WT.hrv && hT2 && hT2.hrv!=null)) && !weekTried[key(t)+(hT2&&hT2.hrv!=null?"h":"")]){
-      weekTried[key(t)+(hT2&&hT2.hrv!=null?"h":"")]=1; setTimeout(function(){ var W2=weekToday(), h2=hOf(today()); if(!weekBusy && (!W2 || (!W2.hrv && h2 && h2.hrv!=null))) genWeek(""); },500);
-    }
-    var wc=document.getElementById("weekcard");
-    if(WT && key(current)===key(t)){
-      var rowsA="", TIPO={forza:"Forza",corsa:"Corsa","corsa qualità":"Corsa di qualità",misto:"Misto",mobilità:"Mobilità","riposo attivo":"Riposo attivo",riposo:"Riposo"};
-      (WT.w.giorni||[]).slice(0,7).forEach(function(g){ var dg=fromKey(g.data), isT=g.data===key(t), eg=entries[g.data]||{}, done=eg.c&&eg.c.allen;
-        var lab = isT && eg.gen && eg.gen.w ? eg.gen.w.titolo : g.titolo;
-        var sub = (TIPO[g.tipo]||g.tipo)+(g.durata_min?" · "+g.durata_min+"'":"")+(g.intensita?" · "+g.intensita:"")+(g.quando?" · "+g.quando:"")+(done?" · fatto ✓":"")+(holidayName(dg)?" · festivo":"");
-        rowsA+='<div class="ev'+(isT?' nowev':'')+'"><time>'+cap(GIORNI[dg.getDay()]).slice(0,3)+' '+dg.getDate()+'</time><div><b>'+esc(lab)+'</b><span class="s">'+esc(sub)+'</span>'+(g.nota?'<span class="s" style="display:block;opacity:.8">'+esc(g.nota)+'</span>':'')+'</div></div>'; });
-      wc.innerHTML='<div class="label">Calendario allenamenti · riscritto stamattina dal coach</div><h2>I prossimi 7 giorni</h2>'+(WT.w.logica?'<div class="small muted">'+esc(WT.w.logica)+'</div>':'')+'<div class="agenda">'+rowsA+'</div>'+
-        '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-act="week-redo">Ripianifica</button></div>'+(weekBusy?'<div class="small">Il coach sta ripianificando…</div>':'')+(weekErr?'<div class="small">'+esc(weekErr)+'</div>':'');
-      wc.classList.remove("hidden");
-    } else if(weekBusy && key(current)===key(t)){
-      wc.innerHTML='<div class="label">Calendario allenamenti</div><h2>I prossimi 7 giorni</h2><div class="small">Il coach sta riscrivendo il piano della settimana…</div>'; wc.classList.remove("hidden");
-    } else
-    if(cal && cal.calendars && key(current)===key(t)){
-      var W=weekPlan(), rows="", LBL={ALTRO:"Allenamento libero",A:"Forza · total body A",B:"Forza · total body B",A2:"Forza + funicella",RUN:"Corsa facile",Q:"Corsa di qualità",LONG:"Lungo",WALK:"Riposo attivo",VOLLEY:"Riposo · stasera alleni la pallavolo"};
-      var rdyT=readiness(t), lvT=rdyT?rdyT.lvl:"none";
-      for(var wi2=0;wi2<7;wi2++){ var dw=addDays(W.mon,wi2), kw=key(dw), id=W.days[kw], ew=entries[kw]||{}, past=dw<t, isToday=kw===key(t), done=ew.c&&ew.c.allen;
-        var lab = (ew.gen&&ew.gen.w&&(isToday||done)) ? ew.gen.w.titolo : LBL[id]||id, sub;
-        if(isToday && !ew.gen && lvT==="red" && SESS[id] && !SESS[id].walk && !SESS[id].rest){ lab="Recupero attivo"; }
-        if(past) sub = done ? "fatto ✓" : (id==="WALK"||id==="VOLLEY" ? "riposo" : "saltato");
-        else if(isToday) sub = done ? "fatto ✓" : (ew.gen ? "seduta creata dal coach" : (lvT==="none" ? "in attesa dei dati di stanotte" : "adattato alla readiness di oggi"));
-        else sub = "previsto · si adatta al recupero di quel giorno";
-        rows+='<div class="ev'+(past?' past':'')+(isToday?' nowev':'')+'"><time>'+cap(GIORNI[dw.getDay()]).slice(0,3)+' '+dw.getDate()+'</time><div><b>'+esc(lab)+'</b><span class="s">'+sub+'</span></div></div>'; }
-      wc.innerHTML='<div class="label">Calendario allenamenti</div><h2>La tua settimana</h2><div class="agenda">'+rows+'</div>'+
-        (W.skipped.length?'<div class="small" style="color:var(--gold)">Settimana piena: '+W.skipped.map(function(x){return LBL[x];}).join(", ")+' non entra. Va bene così: conta la costanza.</div>':'');
-      wc.classList.remove("hidden");
-    } else wc.classList.add("hidden");
+    renderSettimana();
     var ad=document.getElementById("adapt"), msg="";
-    if(red) msg='<div class="label">Piano adattato</div><div>Readiness rosso: oggi recupero attivo. Conta come allenamento fatto. Domani si riparte.</div>';
-    else if(ylw) msg='<div class="label">Piano adattato</div><div>Readiness giallo: stessa sessione, una serie in meno, RPE massimo 7.</div>';
     if(!msg && hasCheckin(e)){
       if(e.umore<=2) msg='<div class="label">Giornata pesante</div><div>Prima scarica: 3 minuti di respirazione su Mo o una camminata di 10 minuti. Poi una cosa alla volta.</div><a class="btn ghost" href="#coach" data-act="talk">Parlane col coach</a>';
-      else if(low) msg='<div class="label">Piano adattato</div><div>Energia o sonno bassi: oggi la versione minima. Conta come allenamento fatto.</div>';
-      else if(e.energia>=4 && p.check && !p.walk) msg='<div class="label">Bella energia</div><div>Oggi sessione completa: arriva a RPE 7, con 2–3 ripetizioni in canna.</div>';
     }
     ad.classList.toggle("hidden",!msg); ad.innerHTML=msg;
 
@@ -1089,7 +1058,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     for(var i=0;i<7;i++){ var d=addDays(mon,i), e=entries[key(d)], p=plan(d);
       if(e&&e.c){ if(e.c.allen&&!p.walk) tr++; if(e.c.medit) med++; }
       if(d<=t){ sum+=score(d); n++; } }
-    return {mon:mon, tr:tr, med:med, avg:n?sum/n:0};
+    var WI=settimanaP(t), fz=WI?Object.keys(WI.giorni).filter(function(q){return WI.giorni[q].stato==="fatto";}).length:tr; return {mon:mon, tot:WI?Object.keys(WI.sedute).length:4, tr:fz, med:med, avg:n?sum/n:0};
   }
   function renderStorico(){
     var t=today(), wi=weekInfo();
@@ -1097,7 +1066,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       lc2.innerHTML=loadHTML(t)+formaSVG(S2)+settimaneHTML(S2)+intensitaHTML(S2)+(righe?'<div class="label" style="margin-top:8px">Le tue sedute · 4 settimane</div><div class="agenda">'+righe+'</div>':''); }
     renderRunCard();
     document.getElementById("stats").innerHTML=
-      '<div class="stat"><b>'+wi.tr+'/4</b><span class="small muted">allenamenti</span></div>'+
+      '<div class="stat"><b>'+wi.tr+'/'+wi.tot+'</b><span class="small muted">allenamenti</span></div>'+
       '<div class="stat"><b>'+wi.med+'/4</b><span class="small muted">meditazioni</span></div>'+
       '<div class="stat"><b>'+Math.round(wi.avg*100)+'%</b><span class="small muted">voci fatte</span></div>';
     var pts=[];
@@ -1176,9 +1145,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(!force && cal && cal.at && Date.now()-cal.at<15*60*1000) return;
     calBusy=true;
     try{
-      var r=await fetch("/api/calendar?days=7",{headers:{authorization:"Bearer "+tk},cache:"no-store"});
+      var r=await fetch("/api/calendar?days=14",{headers:{authorization:"Bearer "+tk},cache:"no-store"});
       var d=await r.json().catch(function(){return {};});
-      if(r.ok){ cal={at:Date.now(),calendars:d.calendars||0,events:d.events||[],errors:d.errors||null}; store(LSCAL,cal); }
+      if(r.ok){ cal={at:Date.now(),giorni:14,calendars:d.calendars||0,events:d.events||[],errors:d.errors||null}; store(LSCAL,cal); }
       else if(cal) { cal.error=d.error; }
       else cal={at:0,calendars:0,events:[],error:d.error};
     }catch(e){}
@@ -1319,6 +1288,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       (RUN.vo2?'<div class="small">VO2max stimato (Cooper): <b>'+RUN.vo2.toFixed(1)+'</b> ml/kg/min</div>':'')+rows+
       '<details><summary class="small">Inserisci un test</summary><div class="field" style="margin-top:8px"><label>Test 30\': km percorsi</label><input id="t30km" inputmode="decimal" placeholder="es. 5,6"></div>'+
       '<div class="field"><label>FC media ultimi 20\'</label><input id="t30hr" inputmode="numeric" placeholder="es. 168"></div>'+
+      '<div class="field"><label>Oppure test 10 km: tempo (min:sec)</label><input id="t10" placeholder="es. 53:40"></div>'+
       '<div class="field"><label>Oppure soglia diretta (min:sec al km)</label><input id="tpace" placeholder="es. 5:20"></div>'+
       '<div class="field"><label>Test di Cooper: metri in 12\'</label><input id="cooper" inputmode="numeric" placeholder="es. 2600"></div>'+
       '<button class="btn gold" data-act="savetest">Salva</button>'+(RUN.data?'<div class="small muted">Ultimo test: '+esc(RUN.data)+'</div>':'')+'</div></details>';
@@ -1332,7 +1302,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(m){ var i=-1; w.forEach(function(x,j){ if(x.tipo===m.tipo) i=j; }); if(i<0&&w.length===1) i=0;
       var o=Object.assign({},i>=0?w[i]:{}); ["tipo","min","rpe","km","hr","at"].forEach(function(f){ if(m[f]!=null) o[f]=m[f]; }); o.rpeStimata=false; if(m.km) delete o.parziale; o.mano=true;
       if(i>=0) w[i]=o; else w.push(o); }
-    if(!w.length && e.c&&e.c.allen && SESS[e.sess] && !SESS[e.sess].walk && !SESS[e.sess].rest) w.push({tipo:/^(RUN|Q|LONG)$/.test(e.sess)?"corsa":"forza",min:(e.gen&&e.gen.w&&e.gen.w.durata_min)||30,rpe:RPE_FB[(e.fb||{}).rpe]||5,rpeStimata:!(e.fb&&e.fb.rpe),spuntata:true});
+    if(!w.length && e.c&&e.c.allen && (SESS[e.sess]||e.sess==="SPORT")) w.push({tipo:/^(RUN|Q|LONG)$/.test(e.sess)?"corsa":e.sess==="ALTRO"||e.sess==="SPORT"?"altro":"forza",min:(e.fatto&&e.fatto.min)||30,km:(e.fatto&&e.fatto.km)||undefined,rpe:RPE_FB[(e.fb||{}).rpe]||5,rpeStimata:!(e.fb&&e.fb.rpe),spuntata:true});
+    if(e.sess&&/^(RUN|Q|LONG|A|B)$/.test(e.sess)) w.forEach(function(x){ if((x.tipo==="corsa")===/^(RUN|Q|LONG)$/.test(e.sess)) x.sess=e.sess; });
     return w;
   }
   var stCache={};
@@ -1389,7 +1360,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(E) o+='<div class="small">Efficienza (velocità a parità di battiti): '+(E.delta>0?'+':'−')+vg(Math.abs(E.delta),1)+'% nelle ultime 3 settimane'+(E.delta<-3?'. Un calo così è spesso stanchezza o poco sonno, non perdita di forma.':'.')+'</div>';
     return o;
   }
-  function previstaDi(k){ var e=entries[k]||{}, d=fromKey(k); if(e.sess) return e.sess; return hmWeek(d)&&d.getDay()===0?"LONG":null; }
+  function previstaDi(k){ var e=entries[k]||{}, d=fromKey(k); if(e.sess&&SESS[e.sess]) return e.sess; if(d<addDays(today(),-13)) return null; var W=settimanaP(d), g=W&&W.giorni[k]; return g&&g.stato==="fatto"?(g.id==="Q"&&W.sedute.Q&&W.sedute.Q.facile?"RUN":g.id):null; }
   function sedutaHTML(k,lg){
     var d=fromKey(k), S=statoDi(today()), sp=(lg.sp||[]).filter(function(x){return x[0]>0;}), pr=previstaDi(k), R1=MOTORE.leggi(lg,S,/^(RUN|Q|LONG)$/.test(pr)?pr:null);
     return '<div class="ev"><time>'+cap(GIORNI[d.getDay()]).slice(0,3)+' '+d.getDate()+'</time><div><b>'+esc(logLine(lg))+'</b><span class="s">'+esc(R1.note.join(" "))+'</span>'+
@@ -1398,24 +1369,15 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   // ---------- SEDUTA SULL'APPLE WATCH ----------
   var watchUrl={}, watchFile={}, watchMsg="", watchBusy=false;
   function watchBlocchi(d){
-    var e=entries[key(d)]||{}, w=e.gen&&e.gen.w, B=MOTORE.bersagli(RUN,statoDi(d)), r=readiness(d), z=r&&r.A?r.A.zone:(r&&r.lvl)||"green";
-    if(z!=="red" && z!=="yellow" && (plan(d)||{}).id==="Q" && statoDi(d).giudizio.liv==="rischio") z="yellow";
-    if(w){ // seduta scritta dal coach: usa i suoi passi strutturati
-      var l=(w.corsa_watch||[]).map(function(b){ var ps=(b.passi||[]).map(function(x){ var o={t:x.tipo||"lavoro",nome:x.nome||""}; if(x.km>0) o.km=+x.km; else o.sec=Math.round((+x.minuti||0)*60); if(!(o.km||o.sec)) return null; var Z={facile:B.facile,soglia:B.soglia,gara:B.gara}[x.intensita]; return Object.assign(o,Z||{}); }).filter(Boolean); return {ripeti:b.ripeti||1,passi:ps}; }).filter(function(b){return b.passi.length;});
-      return l.length?{nome:w.titolo,b:l}:null;
-    }
-    var hw=hmWeek(d), id=(plan(d)||{}).id; if(!hw||["Q","RUN","LONG"].indexOf(id)<0||z==="red") return null;
-    var txt=id==="Q"?(z==="yellow"?hw.e:hw.q):id==="LONG"?hw.l:hw.e, b=MOTORE.passiDaTesto(txt,B); if(!b) return null;
-    if(z==="yellow"&&id==="LONG") b=[{ripeti:1,passi:[Object.assign({t:"lavoro",nome:"Facile",km:Math.round((parseFloat(hw.l)||8)*0.75)},B.facile)]}];
-    if(z==="yellow"&&id==="RUN") b=[{ripeti:1,passi:[Object.assign({t:"lavoro",nome:"Facile",sec:1320},B.facile)]}];
-    return {nome:id==="Q"&&z!=="yellow"?"Qualità sett. "+hw.n:id==="LONG"?"Lungo sett. "+hw.n:"Corsa facile",b:b};
+    var o=sedutaDi(d); if(!o||!o.s||o.rec||o.g.stato!=="previsto"||o.s.tipo!=="corsa"||!o.s.passi) return null;
+    return {nome:o.s.titolo+(o.g.id==="LONG"||o.g.id==="Q"?"":" "+d.getDate()+" "+MESI[d.getMonth()].slice(0,3)),b:o.s.passi};
   }
   function watchHTML(d){
     var W=watchBlocchi(d); if(!W||!syncToken()) return "";
     var k=key(d), u=watchUrl[k];
-    return '<div class="label" style="margin-top:8px">Sul Watch · circa '+MOTORE.durataPassi(W.b)+'\'</div><ul>'+MOTORE.descrivi(W.b).map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul><div class="row" style="display:flex;gap:8px;flex-wrap:wrap">'+
+    return '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap">'+
       (u?'<a class="btn dark" href="'+u+'" target="_blank" rel="noopener">Apri il file</a>'+(watchFile[k]?'<button class="btn light" data-act="watchshare">Condividi o salva</button>':''):'<button class="btn dark" data-act="watch">'+(watchBusy?'Preparo…':'Prepara per il Watch')+'</button>')+'</div>'+
-      (u?'<div class="small" style="opacity:.9">Tocca il file scaricato: si apre in Fitness, da lì aggiungilo al Watch. Poi sul Watch: Allenamento → Corsa → tocca i tre puntini (o il timer) e scegli la seduta.</div>':'')+(watchMsg?'<div class="small">'+esc(watchMsg)+'</div>':'');
+      (u?'<div class="small" style="opacity:.9">Aprilo in Fitness e aggiungilo al Watch. Poi sul Watch: Allenamento → Corsa → tre puntini → scegli la seduta.</div>':'')+(watchMsg?'<div class="small">'+esc(watchMsg)+'</div>':'');
   }
   async function watchPrepara(){
     var d=current, k=key(d), W=watchBlocchi(d); if(!W||watchBusy) return; watchBusy=true; watchMsg=""; renderOggi();
@@ -1435,8 +1397,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(!e.log && !e.editLog && wl.length) return '<div class="label" style="margin-top:8px">Registrato dal Watch</div>'+wl.map(function(x){ return '<div class="small">'+esc(logLine(x))+'</div>'; }).join("")+'<button class="btn light" data-act="editlog" style="padding:4px 10px;margin-top:4px">Modifica</button>';
     if(!(e.c&&e.c.allen)) return "";
     if(e.log && !e.editLog) return '<div class="small" style="margin-top:6px">Registrato: '+esc(logLine(e.log))+' <button class="btn light" data-act="editlog" style="padding:4px 10px">Modifica</button></div>';
-    var isRunP = ["Q","LONG","RUN","RACE"].indexOf(p.id)>=0 || /corsa|lungo/i.test((e.gen&&e.gen.w&&e.gen.w.titolo)||p.title||"");
-    var lg=e.log||{tipo:isRunP?"corsa":(p.id==="A"||p.id==="B"||p.id==="A2")?"forza":"altro", min:(e.gen&&e.gen.w&&e.gen.w.durata_min)||"", rpe:RPE_FB[(e.fb||{}).rpe]||""};
+    var isRunP = ["Q","LONG","RUN","RACE"].indexOf(p.id)>=0 || /corsa|lungo/i.test(p.title||"");
+    var lg=e.log||{tipo:isRunP?"corsa":(p.id==="A"||p.id==="B"||p.id==="A2")?"forza":"altro", min:(e.fatto&&e.fatto.min)||"", rpe:RPE_FB[(e.fb||{}).rpe]||""};
     var t=function(v,l){ return '<button class="btn '+(lg.tipo===v?'gold':'light')+'" data-logtipo="'+v+'">'+l+'</button>'; };
     return '<div class="label" style="margin-top:8px">Registra la seduta</div><div class="row" style="display:flex;gap:6px;flex-wrap:wrap">'+t("corsa","Corsa")+t("forza","Forza")+t("altro","Altro")+'</div>'+
       '<div class="row" style="display:flex;gap:6px;flex-wrap:wrap"><input id="lgmin" inputmode="numeric" placeholder="minuti" value="'+(lg.min||"")+'" style="width:80px"><input id="lgrpe" inputmode="numeric" placeholder="fatica 1–10" value="'+(lg.rpe||"")+'" style="width:100px">'+
@@ -1444,8 +1406,6 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       '<button class="btn dark" data-act="savelog">Salva</button></div><div class="small muted">Minuti e FC media li trovi nel riepilogo dell\'allenamento sul Watch o in Fitness. Fatica: 1 = nulla, 5 = media, 8 = dura, 10 = massima.</div>';
   }
 
-  // ---------- ALLENAMENTO GENERATO ----------
-  var genBusy=false, genErr="", genTried={};
   function freeWindows(k){
     var ev=evsOn(k).filter(function(x){ return !x.allDay && !x.free; }).map(function(x){ return [+x.start.slice(11,13)*60+ +x.start.slice(14,16), x.end.slice(0,10)>k?1440:+x.end.slice(11,13)*60+ +x.end.slice(14,16)]; }).sort(function(a,b){return a[0]-b[0];});
     var nowM = k===key(today()) ? new Date().getHours()*60+new Date().getMinutes() : 0, cur=Math.max(6*60+30, nowM), out=[], END=22*60;
@@ -1461,78 +1421,18 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(F[md]) return F[md]; var em=addDays(easter(d.getFullYear()),1); if(key(em)===key(d)) return "Pasquetta"; return "";
   }
 
-  // ---------- PIANO SETTIMANALE RISCRITTO DAL COACH OGNI MATTINA ----------
-  var LSW="andrea-coach-week-ai", weekAI=load(LSW,null), weekBusy=false, weekErr="", weekTried={};
-  function weekCtx(){
-    var t=today(), lines=[genContext()], days=[];
-    for(var i=0;i<7;i++){ var d=addDays(t,i), k=key(d), hn=holidayName(d);
-      var ev = (cal&&cal.calendars) ? evsOn(k).map(evLine).join("; ") : "agenda non collegata";
-      days.push(k+" "+GIORNI[d.getDay()]+(hn?" — FESTIVO ("+hn+"), niente lavoro di routine":"")+": impegni: "+(ev||"nessuno")+((cal&&cal.calendars)?" | finestre libere: "+(freeWindows(k).join(", ")||"poche"):"")); }
-    lines.push("Prossimi 7 giorni:\n"+days.join("\n"));
-    return lines.join("\n");
-  }
-  function weekToday(){ return weekAI && weekAI.k===key(today()) ? weekAI : null; }
-  async function genWeek(req, then){
-    if(weekBusy) return; weekBusy=true; weekErr=""; renderOggi();
-    try{
-      var r=await fetch("/api/coach",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mode:"week",context:weekCtx(),request:req||""})});
-      var d=await r.json().catch(function(){return {};});
-      if(!r.ok||!d.week) weekErr=d.error||"Piano non creato: riprova.";
-      else { var h=hOf(today()); weekAI={k:key(today()),at:Date.now(),hrv:!!(h&&h.hrv!=null),w:d.week}; store(LSW,weekAI); }
-    }catch(x){ weekErr="Offline: riprova quando hai rete."; }
-    weekBusy=false; renderOggi(); if(then && !weekErr) then();
-  }
-  function todaySlot(){ var W=weekToday(); if(!W) return null; var k=key(today()); return (W.w.giorni||[]).filter(function(g){ return g.data===k; })[0] || null; }
-
-  function genContext(){
-    var t=today(), lines=[context()];
-    if(cal && cal.calendars) lines.push("Finestre libere di oggi in agenda (06:30–22:00): "+(freeWindows(key(t)).join(", ")||"nessuna finestra di almeno 30'")+".");
-    else lines.push("Agenda non collegata: considera la sera dopo le 20:30 o la pausa pranzo.");
-    var hist=[]; for(var i=1;i<=7;i++){ var d=addDays(t,-i), x=entries[key(d)]; if(!x) continue; var bits=[];
-      if(x.gen&&x.gen.w) bits.push("seduta generata: "+x.gen.w.titolo+" ("+(x.gen.w.intensita||"")+")"+(x.c&&x.c.allen?" FATTA":" non segnata come fatta"));
-      else if(x.c&&x.c.allen) bits.push("fatta: "+(SHORT[x.sess]||x.sess||"allenamento"));
-      if(x.h&&x.h.wk) bits.push("registrati dall'orologio: "+x.h.wk.join(", "));
-      if(x.fb) bits.push("com'è andata: "+(x.fb.rpe?"fatica "+x.fb.rpe:"")+(x.fb.dopo?", dopo "+x.fb.dopo:""));
-      if(x.note) bits.push("nota: "+x.note);
-      if(bits.length) hist.push(GIORNI[d.getDay()]+" "+d.getDate()+": "+bits.join("; ")); }
-    lines.push("Storico allenamenti 7 giorni: "+(hist.join(" | ")||"nessun dato")+".");
-    var tn=(entries[key(t)]||{}).note; if(tn) lines.push("Nota di oggi scritta da Andrea: "+tn);
-    var hn=holidayName(t); if(hn) lines.push("Oggi è festivo ("+hn+"): niente lavoro di routine, più tempo libero.");
-    var sl=todaySlot(); if(sl) lines.push("Nel piano settimanale di stamattina oggi è previsto: "+sl.tipo+" — "+sl.titolo+(sl.durata_min?" ("+sl.durata_min+"')":"")+(sl.quando?", "+sl.quando:"")+(sl.nota?". "+sl.nota:"")+". Costruisci la seduta coerente con questo, salvo richiesta diversa.");
-    return lines.join("\n");
-  }
-  async function genWorkout(req){
-    if(genBusy) return; genBusy=true; genErr=""; renderOggi();
-    try{
-      var r=await fetch("/api/coach",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mode:"workout",context:genContext(),request:req})});
-      var d=await r.json().catch(function(){return {};});
-      if(!r.ok||!d.workout) genErr=d.error||"Non sono riuscito a creare la seduta: riprova.";
-      else { var e=entry(key(today())); e.gen={w:d.workout,at:Date.now()}; delete watchUrl[key(today())]; delete watchFile[key(today())]; save(); }
-    }catch(x){ genErr="Offline: riprova quando hai rete."; }
-    genBusy=false; renderOggi();
-  }
-  function renderGen(tr,w){
-    var li=function(a){ return (a||[]).map(function(x){return '<li>'+esc(x)+'</li>';}).join(""); };
-    tr.className="card train"+(w.intensita==="bassa"?" rest":"");
-    tr.innerHTML='<div class="label">Allenamento di oggi · creato dal coach</div><h2>'+esc(w.titolo||"Seduta")+'</h2>'+
-      '<div class="meta">'+(w.durata_min?'<span>'+esc(w.durata_min)+' min</span>':'')+(w.intensita?'<span>intensità '+esc(w.intensita)+'</span>':'')+(w.quando?'<span>'+esc(w.quando)+'</span>':'')+'</div>'+
-      (w.perche?'<div class="small" style="opacity:.95">'+esc(w.perche)+'</div>':'')+
-      (w.riscaldamento&&w.riscaldamento.length?'<div class="label" style="margin-top:4px">Riscaldamento</div><ul>'+li(w.riscaldamento)+'</ul>':'')+
-      (w.blocchi||[]).map(function(b){ return '<div class="label" style="margin-top:6px">'+esc(b.nome||"Blocco")+(b.formato?' · '+esc(b.formato):'')+'</div><ul>'+(b.esercizi||[]).map(function(x){
-        return '<li><span><b>'+esc(x.nome||"")+'</b>'+(x.dose?' — '+esc(x.dose):'')+(x.carico?' · '+esc(x.carico):'')+(x.note?'<br><span style="font-weight:400;opacity:.85;font-size:15px">'+esc(x.note)+'</span>':'')+'</span></li>'; }).join("")+'</ul>'; }).join("")+
-      (w.defaticamento&&w.defaticamento.length?'<div class="label" style="margin-top:6px">Defaticamento</div><ul>'+li(w.defaticamento)+'</ul>':'')+
-      (w.versione_breve?'<div class="small" style="opacity:.9"><b>Se il tempo salta:</b> '+esc(w.versione_breve)+'</div>':'')+
-      (w.domani?'<div class="small" style="opacity:.9"><b>Domani:</b> '+esc(w.domani)+'</div>':'')+
-      (key(current)===key(today())?'<div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn light" data-act="gen-short">Più corta</button><button class="btn light" data-act="gen-hard">Più intensa</button><button class="btn light" data-act="gen-easy">Più leggera</button><button class="btn light" data-act="gen-new">Altra seduta</button></div>'+
-        '<div class="field"><label for="gennote">Dimmi qualcosa (es. «ho 25 minuti», «mi fa male il ginocchio», «ieri ho fatto ripetute»)</label><div class="addrow"><input id="gennote" placeholder="Scrivi e rigenera"><button class="btn dark" data-act="gen-note">Rigenera</button></div></div>'+(genBusy?'<div class="small">Il coach sta preparando la seduta…</div>':'')+(genErr?'<div class="small">'+esc(genErr)+'</div>':''):'');
-  }
-
   // ---------- COACH ----------
+  function pianoCtx(){
+    var l=[], t=today(); [t,addDays(t,7)].forEach(function(d,i){ var W=settimanaP(d); if(!W) return; l.push((i?"SETTIMANA PROSSIMA":"PIANO DELLA SETTIMANA (unico valido, già adattato ad agenda e recupero)")+": settimana "+W.w.n+" di "+W.w.tot+", fase "+W.w.fase+", circa "+W.km+" km, "+W.w.giorniAllaGara+" giorni a Jesolo."+(W.w.nota?" Nota: "+W.w.nota:""));
+      Object.keys(W.giorni).sort().forEach(function(k){ var o=sedutaDi(fromKey(k)), g=o.g, s=o.s, dd=fromKey(k); l.push("- "+k+" "+GIORNI[dd.getDay()]+": "+(g.id==="GARA"?"GARA":g.stato==="fatto"?"FATTO "+(s?s.titolo:g.id):s&&g.stato==="previsto"?s.titolo+" ["+g.id+"] "+s.min+"' "+(g.quando?PIANO.quando(g.quando):"")+": "+righeSeduta(s).join("; ")+(s.motivo?" ("+s.motivo+")":""):g.stato==="sport"?"altro sport: "+g.nome:g.stato==="bloccato"?"non disponibile":g.stato==="saltato"?"saltato"+(s?" "+s.titolo:""):o.rec?"RECUPERO: "+s.motivo:"riposo")); });
+      if(W.fuori.length) l.push("Non entrano: "+W.fuori.join(", ")); });
+    return l.join("\n");
+  }
   function context(){
     var t=today(), k=key(t), e=entries[k]||{c:{}}, p=plan(t), it=items(t), lines=[];
     var rdy=readiness(t);
-    var hwx=hmWeek(t), ZZ=zones(), LS=statoDi(t), HP=hmPred();
-    if(ZZ) lines.push("Zone di corsa di Andrea ("+(RUN.tPace||RUN.lthr?"da test"+(RUN.data?" del "+RUN.data:""):"FC di soglia stimata dalle corse, almeno "+LS.soglia.bpm+"; ritmi di soglia non ancora misurati: proponi il test di 30' in un giorno verde")+"): "+ZZ.map(function(x,i){ return x.z+" "+x.nome+" "+zoneTxt(null,i); }).join("; ")+"."+(HP?" Mezza stimata oggi "+hms(HP.tempo)+" ("+secTxt(HP.pace)+"/km).":"")+(RUN.vo2?" VO2max stimato "+RUN.vo2.toFixed(1)+".":"")+" Nelle corse prescrivi ritmo e FC usando queste zone, con i minuti per zona.");
+    var ZZ=zones(), LS=statoDi(t), HP=hmPred();
+    if(ZZ) lines.push("Zone di corsa di Andrea ("+(RUN.tPace||RUN.lthr?"da test"+(RUN.data?" del "+RUN.data:""):"FC di soglia stimata dalle corse, almeno "+LS.soglia.bpm+"; ritmi di soglia non ancora misurati: proponi il test di 30' in un giorno verde")+"): "+ZZ.map(function(x,i){ return x.z+" "+x.nome+" "+zoneTxt(null,i); }).join("; ")+"."+(HP?" Mezza stimata oggi "+hms(HP.tempo)+" ("+secTxt(HP.pace)+"/km).":"")+(RUN.vo2?" VO2max stimato "+RUN.vo2.toFixed(1)+".":"")+"");
     else lines.push("Zone di corsa non ancora misurate: proponi il test di soglia (30' a tutta in piano, km e FC media ultimi 20') in un giorno verde con tempo libero, e intanto usa la sensazione (parlare = facile).");
     lines.push("Carico (ore × (FC/soglia)² × 100): fitness "+LS.fitness+" (42 gg, "+(LS.crescita>=0?"+":"")+LS.crescita+" in 7 gg), fatica "+LS.fatica+" (7 gg), forma "+LS.forma+"; ultimi 7 gg "+LS.acuto+" contro "+LS.cronico+" di settimana media"+(LS.rapporto!=null?" (rapporto "+LS.rapporto.toFixed(2)+")":"")+(LS.monotonia!=null?", monotonia "+LS.monotonia:"")+". Giudizio: "+LS.giudizio.titolo+" — "+LS.giudizio.testo+(LS.inCostruzione?" Storico di soli "+LS.storia+" giorni: fitness sottostimata.":""));
     var tk0=MOTORE.tettoKm(LS); lines.push("Km di corsa: ultimi 7 gg "+LS.km7+"; settimane lun–dom: "+LS.settimane.map(function(x){return x.dal.slice(5)+": "+x.km;}).join(", ")+(tk0?". Tetto consigliato per questa settimana: "+tk0+" km":"")+".");
@@ -1540,14 +1440,14 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(LS.stima&&!LS.stima.test) lines.push("Mezza stimata dalle corse fatte: tra "+hms(LS.stima.ottimista)+" e "+hms(LS.stima.prudente)+", da confermare col test.");
     var logs=[]; for(var li=0;li<=14;li++){ var kl=key(addDays(t,-li)); logsOf(kl).forEach(function(x){ var pv=previstaDi(kl); logs.push(kl+" "+logLine(x)+(x.spuntata?" (solo spuntata, dati stimati)":"")+" → "+MOTORE.leggi(x,LS,/^(RUN|Q|LONG)$/.test(pv)?pv:null).note.join(" ")); }); }
     if(logs.length) lines.push("Sedute registrate (ultimi 14 gg):\n"+logs.join("\n"));
-    lines.push("Oggi: "+GIORNI[t.getDay()]+" "+t.getDate()+" "+MESI[t.getMonth()]+" "+t.getFullYear()+". "+(hwx?"Preparazione mezza: settimana "+hwx.n+" di "+hwx.tot+" ("+hwx.fase+"), forza: "+serie(t)+".":"Blocco "+blockOf(t)+", settimana "+weekOf(t)+" di 4 ("+serie(t)+"). Dal 14 dicembre parte la preparazione della mezza."));
-    lines.push("Previsto oggi: "+p.title+(p.dur?" ("+p.dur+")":"")+".");
-    lines.push(hasCheckin(e) ? "Check-in di oggi: umore "+UMORE[e.umore-1]+" ("+e.umore+"/5), energia "+ENERGIA[e.energia-1]+" ("+e.energia+"/5), sonno circa "+e.sonno+" h"+(lowDay(e,rdy)&&!e.full?" → piano adattato a versione minima":"")+"." : "Check-in di oggi non ancora fatto.");
+    lines.push("Oggi: "+GIORNI[t.getDay()]+" "+t.getDate()+" "+MESI[t.getMonth()]+" "+t.getFullYear()+".");
+    lines.push(pianoCtx());
+    lines.push(hasCheckin(e) ? "Check-in di oggi: umore "+UMORE[e.umore-1]+" ("+e.umore+"/5), energia "+ENERGIA[e.energia-1]+" ("+e.energia+"/5), sonno circa "+e.sonno+" h"+""+"." : "Check-in di oggi non ancora fatto.");
     var AN=analysis(t);
     if(AN){
       lines.push("HRV usata: "+(AN.F==="hrvAM"?"misura del mattino con Respira 1'":"notturna")+(AN.hrSleepDelta!=null?"; FC media nel sonno "+(AN.hrSleepDelta>0?"+":"")+Math.round(AN.hrSleepDelta)+" sulla media 28 gg":"")+".");
       lines.push("Analisi HRV (metodo ln HRV, base 7 gg vs range 60 gg ± 0,5 DS): punteggio recupero "+AN.score+"/100 ("+ZLAB[AN.zone]+"); HRV oggi "+Math.round(AN.today)+" ms, media 7 gg "+Math.round(AN.base7)+(AN.lo?", range normale "+Math.round(AN.lo)+"–"+Math.round(AN.hi)+" (linea di base "+AN.baseState+")":"")+(AN.cv!=null?", CV 7 gg "+Math.round(AN.cv)+"%":"")+(AN.trend!=null?", trend 7/28 gg "+Math.round(AN.trend)+"%":"")+(AN.rhrDelta!=null?", FC riposo "+(AN.rhrDelta>0?"+":"")+Math.round(AN.rhrDelta)+" sulla media 28 gg":"")+(AN.sleep7!=null?", sonno medio 7 gg "+hm(AN.sleep7):"")+(AN.debt!=null?", debito di sonno "+Math.round(AN.debt)+" h":"")+(AN.acwr!=null?", carico acuto/cronico "+AN.acwr.toFixed(2):"")+(AN.belowDays?", giorni sotto la norma in settimana: "+AN.belowDays:"")+".");
-      var PR=prescribe(t,AN); lines.push("Prescrizione dell'app per oggi: "+PR.title+" — "+PR.items.join("; ")+(PR.extra.length?" | Note: "+PR.extra.join(" "):""));
+      var PR=prescribe(t,AN); if(PR.extra.length) lines.push("Note sul recupero: "+PR.extra.join(" "));
     }
     lines.push("Contesto sonno: ha una bimba di 9 mesi e si sveglia spesso di notte; il sonno corto è frequente, quindi nel readiness pesa meno di HRV e FC a riposo.");
     if(rdy && rdy.lvl!=="none"){
@@ -1558,9 +1458,6 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     lines.push("Fatto oggi: "+(it.filter(function(i){return e.c&&e.c[i.k];}).map(function(i){return i.b;}).join(", ")||"niente ancora")+".");
     lines.push("Da fare: "+(it.filter(function(i){return !(e.c&&e.c[i.k]);}).map(function(i){return i.b;}).join(", ")||"niente")+".");
     lines.push(agendaCtx());
-    var WTc=weekToday(); if(WTc){ lines.push("Piano dei prossimi 7 giorni riscritto stamattina dal coach: "+(WTc.w.giorni||[]).map(function(g){ return g.data+" "+g.tipo+": "+g.titolo; }).join("; ")+"."); }
-    else if(cal && cal.calendars){ var WP=weekPlan(), wl=[]; for(var q=0;q<7;q++){ var dq=addDays(WP.mon,q), kq=key(dq); wl.push(cap(GIORNI[dq.getDay()])+" "+dq.getDate()+": "+(SHORT[WP.days[kq]]||WP.days[kq])+((entries[kq]||{}).c&&(entries[kq]||{}).c.allen?" (fatta)":"")+" ["+Math.round(WP.info[kq].busy*10)/10+" h impegni]"); }
-      lines.push("Piano settimanale flessibile calcolato dall'app in base all'agenda: "+wl.join("; ")+(WP.skipped.length?". Non entra: "+WP.skipped.join(", "):"")+"."); }
     lines.push(todoCtx());
     lines.push("Ultimi 7 giorni:");
     for(var i=6;i>=0;i--){
@@ -1581,6 +1478,15 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     }
   }
   var busy=false;
+  function applicaAzioni(l){
+    var out=[], tk=key(today()), NM={LONG:"lungo",Q:"qualità",RUN:"corsa facile",A:"forza A",B:"forza B"};
+    (Array.isArray(l)?l:[]).slice(0,7).forEach(function(a){ var k=String(a.data||""); if(!/^\d{4}-\d{2}-\d{2}$/.test(k)||k<tk) return; var g=GIORNI[fromKey(k).getDay()]+" "+fromKey(k).getDate();
+      if(a.azione==="non_posso"&&piano("no",k)) out.push(g+" libero da allenamenti");
+      else if(a.azione==="altro_sport"&&piano("sport",k,a.nome)) out.push(g+": "+(a.nome||"altro sport"));
+      else if(a.azione==="sposta"&&NM[a.seduta]&&piano("sposta",k,a.seduta)) out.push(NM[a.seduta]+" a "+g);
+      else if(a.azione==="libera"&&piano("libera",k)) out.push(g+": decide il piano"); });
+    return out;
+  }
   async function send(text){
     text=(text||"").trim(); if(!text||busy) return;
     busy=true; document.getElementById("send").disabled=true;
@@ -1593,7 +1499,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(!r.ok){
         renderChat(); box.insertAdjacentHTML("beforeend",'<div class="msg sys">'+esc(data.error||"Errore: riprova tra poco")+'</div>');
       } else {
-        chat.push({role:"assistant",content:data.reply||"…"}); store(LSC,chat.slice(-40)); renderChat();
+        var fatte=applicaAzioni(data.azioni); chat.push({role:"assistant",content:(data.reply||(fatte.length?"Fatto.":"…"))+(fatte.length?"\n\nPiano aggiornato: "+fatte.join("; ")+".":"")}); store(LSC,chat.slice(-40)); renderChat();
       }
     }catch(e){
       renderChat(); box.insertAdjacentHTML("beforeend",'<div class="msg sys">Sei offline o il coach non risponde. Riprova tra poco.</div>');
@@ -1620,9 +1526,10 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   document.getElementById("v-storico").addEventListener("click",function(ev){
     var a=ev.target.closest("[data-act]"); if(!a||a.getAttribute("data-act")!=="savetest") return;
  var gv=function(id){ var x=document.getElementById(id); return x?x.value.replace(",",".").trim():""; };
-      var k30=parseFloat(gv("t30km")), h30=parseInt(gv("t30hr"),10), tp=parsePace(gv("tpace")), co=parseFloat(gv("cooper"));
+      var k30=parseFloat(gv("t30km")), h30=parseInt(gv("t30hr"),10), tp=parsePace(gv("tpace")), co=parseFloat(gv("cooper")), t10=String(gv("t10")||"").match(/^(\d{2,3})\D(\d{1,2})$/), s10=t10?+t10[1]*60+ +t10[2]:0;
+      if(s10>1800&&s10<5400) RUN.tPace=Math.round(s10/10*1.015); // la soglia è poco più lenta del ritmo dei 10 km
       if(k30>0) RUN.tPace=Math.round(1800/k30); if(tp) RUN.tPace=tp; if(h30>80) RUN.lthr=h30; if(co>1000) RUN.vo2=(co-504.9)/44.73;
-      if(k30>0||tp||h30>80||co>1000){ RUN.data=new Date().toLocaleDateString("it-IT"); store(LSR,RUN); wpCache.stamp=""; } renderStorico(); 
+      if(k30>0||s10>1800||tp||h30>80||co>1000){ RUN.data=new Date().toLocaleDateString("it-IT"); RUN.at=Date.now(); store(LSR,RUN); pnCache={}; salvaStato(); } renderStorico(); 
   });
   // tipo di seduta nel registro: aggiorna il modulo (corsa mostra km e FC)
   document.getElementById("v-oggi").addEventListener("click",function(ev){
@@ -1631,9 +1538,17 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var keep={min:parseInt(g("lgmin"),10)||"",rpe:parseInt(g("lgrpe"),10)||"",km:parseFloat(g("lgkm"))||null,hr:parseInt(g("lghr"),10)||null};
     e.log=Object.assign({},e.log||{},keep,{tipo:b.getAttribute("data-logtipo")}); e.editLog=true; save(); renderOggi();
   });
+  document.getElementById("weekcard").addEventListener("click",function(ev){
+    var g=ev.target.closest("[data-pg]"); if(g){ var kk=g.getAttribute("data-pg"); pnAperto=pnAperto===kk?null:kk; renderSettimana(); return; }
+    var b=ev.target.closest("[data-pn]"); if(!b) return; var a=b.getAttribute("data-pn"), k=b.getAttribute("data-k"), x=b.getAttribute("data-x");
+    if(a==="sposta"){ var q=x.split("|"); piano("sposta",q[0],q[1]); }
+    else if(a==="sport"){ var n=prompt("Quale sport?","Padel"); if(n===null) return; piano("sport",k,n||"Altro sport"); }
+    else piano(a,k);
+    pnAperto=null; renderOggi();
+  });
   document.getElementById("checks").addEventListener("click",function(ev){
     var b=ev.target.closest(".check"); if(!b) return;
-    var e=entry(key(current)), f=b.getAttribute("data-k"); e.c[f]=!e.c[f]; if(f==="allen"){ if(e.c.allen) e.sess=plan(current).id; } save(); renderOggi();
+    var e=entry(key(current)), f=b.getAttribute("data-k"); e.c[f]=!e.c[f]; if(f==="allen"){ if(e.c.allen){ var pk=plan(current), rc0=pk.s&&pk.s.tipo==="recupero"||pk.walk; e.sess=rc0?"RECUPERO":pk.id; if(pk.s&&!rc0) e.fatto={min:pk.s.min,km:pk.s.km||undefined}; } pnCache={}; salvaStato(); } save(); renderOggi();
     if(navigator.vibrate) try{ navigator.vibrate(10); }catch(x){}
   });
   document.getElementById("v-oggi").addEventListener("click",function(ev){
@@ -1652,20 +1567,15 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       var km=parseFloat(g("lgkm")), hr=parseInt(g("lghr"),10);
       e.log={tipo:tipo,min:mn,rpe:rp,km:km>0?Math.round(km*100)/100:null,hr:hr>30?hr:null,at:Date.now()}; delete e.editLog; save(); renderOggi(); }
     else if(act==="editlog"){ if(!e.log && e.h && e.h.wlog && e.h.wlog.length){ var w0=e.h.wlog[e.h.wlog.length-1]; e.log={tipo:w0.tipo,min:w0.min,rpe:w0.rpe,km:w0.km||null,hr:w0.hr||null,at:w0.at}; } e.editLog=true; save(); renderOggi(); }
-    else if(act==="done-allen"){ e.c.allen=true; e.sess=plan(current).id; save(); renderOggi(); }
-    else if(act==="full"){ e.full=true; save(); renderOggi(); }
+    else if(act==="done-allen"){ var pf=plan(current); e.c.allen=true; e.sess=pf.s&&pf.s.tipo==="recupero"||pf.walk?"RECUPERO":pf.id; if(pf.s&&pf.s.tipo!=="recupero") e.fatto={min:pf.s.min,km:pf.s.km||undefined}; else if(pf.id==="SPORT") e.fatto={min:60}; save(); pnCache={}; salvaStato(); renderOggi(); }
+    else if(act==="full"){ e.full=true; save(); pnCache={}; renderOggi(); }
+    else if(act==="unfull"){ delete e.full; save(); pnCache={}; renderOggi(); }
     else if(act==="done-other"){ var what=prompt("Cosa hai fatto? (es. forza parte alta 40', corsa 30')"); if(what){ e.c.allen=true; e.sess="ALTRO"; e.note=((e.note?e.note+" · ":"")+"fatto: "+what).slice(0,500); save(); renderOggi(); } }
-    else if(act==="week-redo"){ var nt2=(document.getElementById("gennote")||{}).value||""; genWeek(nt2.trim(), function(){ var e3=entry(key(today())); if(!(e3.c&&e3.c.allen)){ delete e3.gen; save(); genWorkout(nt2.trim()); } }); }
     else if(act==="watch"){ watchPrepara(); }
     else if(act==="watchshare"){ var wf=watchFile[key(current)]; if(wf) navigator.share({files:[wf]}).catch(function(){}); }
-    else if(act==="gen"||act==="gen-new"){ genWorkout(act==="gen-new"?"proponi una seduta diversa da quella appena generata":""); }
-    else if(act==="gen-short"){ genWorkout("stessa logica ma più corta: massimo 20-25 minuti"); }
-    else if(act==="gen-hard"){ genWorkout("rendila più intensa, se readiness e recupero lo permettono; altrimenti spiega perché no"); }
-    else if(act==="gen-easy"){ genWorkout("rendila più leggera e rigenerante"); }
-    else if(act==="gen-note"){ var nt=(document.getElementById("gennote").value||"").trim(); if(nt){ e.note=((e.note?e.note+" · ":"")+nt).slice(0,500); save(); } genWorkout(nt||""); }
     else if(act==="notifon"){ enableNotif(); }
     else if(act==="notiftest"){ testNotif(); }
-    else if(act==="talk-hrv"){ setTimeout(function(){ send("Analizza il mio HRV, il sonno e il carico degli ultimi giorni come farebbe un coach (Garmin/HRV4Training) e dimmi esattamente come allenarmi oggi e nei prossimi 3 giorni."); },50); }
+    else if(act==="talk-hrv"){ setTimeout(function(){ send("Analizza il mio HRV, il sonno e il carico degli ultimi giorni come farebbe un coach (Garmin/HRV4Training) e spiegami la seduta di oggi e i prossimi 3 giorni del piano."); },50); }
     else if(act==="talk"){ setTimeout(function(){ send("Oggi l'umore è basso. Aiutami a impostare la giornata."); },50); }
     else if(act==="scroll-checks"){ ev.preventDefault(); document.getElementById("checks").scrollIntoView({behavior:"smooth",block:"start"}); }
   });
@@ -1736,7 +1646,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(ch){ save(); ev.target.value=""; renderOggi(); }
   });
   document.getElementById("prev").addEventListener("click",function(){ current=addDays(current,-1); renderOggi(); });
-  document.getElementById("next").addEventListener("click",function(){ if(key(current)<key(today())){ current=addDays(current,1); renderOggi(); } });
+  document.getElementById("next").addEventListener("click",function(){ if(key(current)<key(addDays(today(),13))){ current=addDays(current,1); renderOggi(); } });
   document.getElementById("cal").addEventListener("click",function(ev){
     var b=ev.target.closest("button[data-d]"); if(!b||b.disabled) return;
     current=fromKey(b.getAttribute("data-d")); location.hash="#oggi"; render(); window.scrollTo(0,0);
@@ -1753,7 +1663,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   (function(){ var m=(location.search.match(/[?&]strava=([a-z]+)/)||[])[1]; if(!m) return;
     stvMsg={ok:"Strava collegato: ho importato le attività degli ultimi 60 giorni.",annullato:"Collegamento a Strava annullato.",scaduto:"Collegamento scaduto: riprova.",permessi:"Su Strava lascia spuntata la lettura delle attività e riprova.",errore:"Strava non ha accettato il collegamento: controlla i codici su Vercel."}[m]||"";
     try{ history.replaceState(null,"",location.pathname); }catch(e){} if(m==="ok") syncHealth(true); })();
-  syncHealth(false); syncCal(false); checkNotif(); loadHM(); loadStrava();
+  syncHealth(false); syncCal(false); checkNotif(); leggiStato(); loadStrava();
   // aggiornamenti automatici: controlla una nuova versione a ogni apertura e ricarica appena è pronta
   if("serviceWorker" in navigator){
     var swReloaded=false;

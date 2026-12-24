@@ -39,7 +39,13 @@ Tutti i campi sono facoltativi; i numeri possono arrivare come testo con la virg
 Controllo dell'ultimo invio (solo nomi delle metriche, nessun valore): `/api/health?check=1`.
 
 ## Piano mezza maratona
-`api/_plan.js` è l'unica fonte del piano (22 settimane dal 14 dicembre 2026, Moonlight Half Marathon di Jesolo sabato 15 maggio 2027, obiettivo 2:00). Lo usano il coach AI, le notifiche e l'app (`GET /api/plan`).
+`public/piano.js` è l'unica fonte del piano (22 settimane dal 14 dicembre 2026, Moonlight Half Marathon di Jesolo sabato 15 maggio 2027, obiettivo circa 2:00). Lo stesso file gira nell'app e sul server (`api/_plan.js` è solo un ponte), quindi app, Watch, notifiche e chat mostrano la stessa seduta.
+
+- `sedute(settimana, ctx)`: contenuto delle sedute. Il lungo non supera mai di oltre 2 km il più lungo degli ultimi 28 giorni.
+- `pianifica(...)`: mette le sedute nei giorni usando agenda, vincoli e recupero. Regole fisse, nessuna IA: ciò che è fatto resta bloccato, a parità di dati il risultato è identico.
+- `adatta(...)`: versione gialla/rossa della seduta di oggi.
+- `api/stato.js`: salva scelte, test e testi delle sedute (Redis `coach:stato`), letti da `api/notify.js` e `api/health.js`.
+- La chat può solo chiedere spostamenti con lo strumento `modifica_piano`; li applica l'app.
 
 ## Strava
 1. strava.com/settings/api → crea un'applicazione (gratuita). "Dominio di callback per l'autorizzazione": `personal-weld-mu.vercel.app`.
