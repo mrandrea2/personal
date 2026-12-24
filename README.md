@@ -36,6 +36,8 @@ Ogni mattina un Comando Rapido di iPhone legge Apple Salute e fa `POST /api/heal
 ```
 Tutti i campi sono facoltativi; i numeri possono arrivare come testo con la virgola. Passi ed esercizio vengono assegnati a ieri.
 `hrv_mattino` è la misura con Respira 1' sull'Apple Watch: dopo 5 mattine in 2 settimane diventa l'HRV di riferimento (le due serie non si mescolano).
+
+**Controlli a qualsiasi ora.** Ogni avvio di «Coach» salva un controllo in `checks` con l'ora vera della misura (`{ t, hrv, fc }`), senza toccare la notte. È «misura del mattino» (`hrvMat`, `hrvMatT`) solo tra le 4 e le 11, entro 3 ore dal risveglio e prima di allenarsi; vale la prima. «Prima», «dopo» e «durante» li ricava `MOTORE.controlli` dagli allenamenti del Watch (finestra di 3 ore). Il vecchio campo `hrvAM`, senza ora, non è più usato. Il comando riceve un testo breve; con `?json=1` il dettaglio tecnico.
 Controllo dell'ultimo invio (solo nomi delle metriche, nessun valore): `/api/health?check=1`.
 
 ## Piano mezza maratona
