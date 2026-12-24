@@ -39,9 +39,15 @@ Tutti i campi sono facoltativi; i numeri possono arrivare come testo con la virg
 Controllo dell'ultimo invio (solo nomi delle metriche, nessun valore): `/api/health?check=1`.
 
 ## Piano mezza maratona
-`api/_plan.js` è l'unica fonte del piano (22 settimane dal 14 dicembre 2026, gara il 16 maggio 2027, obiettivo 2:00). Lo usano il coach AI, le notifiche e l'app (`GET /api/plan`).
+`api/_plan.js` è l'unica fonte del piano (22 settimane dal 14 dicembre 2026, Moonlight Half Marathon di Jesolo sabato 15 maggio 2027, obiettivo 2:00). Lo usano il coach AI, le notifiche e l'app (`GET /api/plan`).
 
 ## Strava
 1. strava.com/settings/api → crea un'applicazione (gratuita). "Dominio di callback per l'autorizzazione": `personal-weld-mu.vercel.app`.
 2. Vercel → progetto → Settings → Environment Variables: `STRAVA_CLIENT_ID` e `STRAVA_CLIENT_SECRET`, poi Redeploy.
 3. App → card Readiness → «Collega Strava». Le attività degli ultimi 21 giorni vengono importate a ogni aggiornamento (al massimo ogni 20 minuti) nel campo `strava` di ogni giorno.
+
+## Analisi degli allenamenti e Apple Watch
+
+- `public/motore.js`: motore unico (app e server). Carico seduta = ore × (FC/soglia)² × 100 (forza: dalla fatica 1–10); fitness 42 gg, fatica 7 gg, forma, rapporto acuto/cronico, distribuzione dell'intensità, deriva cardiaca, efficienza, stima della mezza, lettura di ogni seduta.
+- `api/workout.js` + `api/_watchfile.js`: creano il file `.workout` della corsa del giorno, da aprire sull'iPhone e aggiungere al Watch. Il link vale 24 ore e non contiene dati personali.
+- `api/_seed.js`: storico da Apple Salute, unito una volta per versione.

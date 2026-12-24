@@ -406,6 +406,16 @@ function parseWorkout(b, seen) {
   if (hr.length >= 3) { lg.hr = Math.round(hr.reduce((a, c) => a + c, 0) / hr.length); lg.hrMax = Math.round(Math.max(...hr)); }
   if (km > 0.2) lg.km = Math.round(km * 100) / 100;
   if (tagliato) lg.parziale = true;
+  // minuti per fascia di 5 battiti: servono per intensità e zone
+  const hs = hp.filter(x => x.t >= start && x.t <= end + 60000 && x.v > 40 && x.v < 220).sort((a, c) => a.t - c.t);
+  if (hs.length >= 20) { const hb = {}; hs.forEach((x, i) => { const dt = i < hs.length - 1 ? Math.min(60000, hs[i + 1].t - x.t) : 0, f = Math.floor(x.v / 5) * 5; hb[f] = (hb[f] || 0) + dt / 60000; }); for (const f of Object.keys(hb)) { hb[f] = r1(hb[f]); if (!hb[f]) delete hb[f]; } lg.hb = hb; }
+  // tempo e FC media di ogni km (solo se i dati coprono tutta la corsa)
+  if (tipo === 'corsa' && !tagliato && km >= 3 && dIn.length >= 20) {
+    const ds = [...dIn].sort((a, c) => a.t - c.t), sp = []; let cum = 0, t0 = ds[0].t, next = 1;
+    for (let i = 0; i < ds.length; i++) { const da = ds[i].t, a = i < ds.length - 1 ? Math.min(ds[i + 1].t, da + 60000) : da, prima = cum; cum += ds[i].v;
+      while (cum >= next && ds[i].v > 0) { const tx = da + (a - da) * (next - prima) / ds[i].v, f = hs.filter(x => x.t >= t0 && x.t < tx).map(x => x.v), sec = Math.round((tx - t0) / 1000); if (sec > 120 && sec < 1200) sp.push([sec, f.length ? Math.round(f.reduce((q, w) => q + w, 0) / f.length) : 0]); t0 = tx; next++; } }
+    if (sp.length >= 3) lg.sp = sp;
+  }
   seen.allenamento = { tipo, min, campioni_fc: hr.length, km: lg.km || 0, incompleto: !!tagliato };
   return { [romeKey(end)]: { wlog: [lg] } };
 }
