@@ -134,9 +134,9 @@
   // ---------- Sedute strutturate per l'Apple Watch ----------
   // passo = secondi al km [veloce, lento]; fc = battiti [min, max]
   function bersagli(run, st) {
-    var L = st && st.soglia && st.soglia.bpm, T = run && run.tPace;
+    var T = run && run.tPace;
     return {
-      facile: L ? { fc: [Math.round(L * 0.65), Math.round(L * 0.89)] } : {},
+      facile: { passo: T ? [Math.round(T * 1.14), Math.round(T * 1.29)] : [390, 430] },
       soglia: T ? { passo: [Math.round(T * 0.98), Math.round(T * 1.04)] } : { passo: [310, 330] },
       gara: { passo: [330, 350] }, libero: {}
     };
