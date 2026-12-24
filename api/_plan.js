@@ -1,9 +1,9 @@
-// Preparazione mezza maratona (metà maggio 2027): unica fonte del piano, usata da coach, notifiche e app (/api/plan).
-// Obiettivo: chiudere sulle 2 ore (5'41"/km). Settimane da lunedì 14 dicembre 2026, gara domenica 16 maggio 2027.
-// Struttura tipo: mar Forza A · mer Corsa di qualità · ven Corsa facile + core · sab Forza B · dom Lungo.
-// Lun e gio sera pallavolo (lavoro): niente allenamento personale. Qualità e lungo mai in giorni consecutivi.
+// Preparazione Moonlight Half Marathon di Jesolo (sabato 15 maggio 2027, gara serale): unica fonte del piano, usata da coach, notifiche e app (/api/plan).
+// Obiettivo: chiudere sulle 2 ore (5'41"/km). Settimane da lunedì 14 dicembre 2026, gara sabato 15 maggio 2027 (data dal sito ufficiale).
+// Struttura tipo: mar Forza A · gio Corsa di qualità · ven Corsa facile + core · sab Forza B · dom Lungo.
+// Lun–mer Andrea ha poco tempo: si corre da giovedì a domenica. Lun e gio sera pallavolo (lavoro). Qualità e lungo mai in giorni consecutivi.
 
-export const RACE = { date: '2027-05-16', name: 'Mezza maratona di metà maggio', target: '2:00:00', pace: "5'40\"/km" };
+export const RACE = { date: '2027-05-15', name: 'Moonlight Half Marathon di Jesolo', target: '2:00:00', pace: "5'40\"/km" };
 export const START = '2026-12-14';
 
 // Ritmi di riferimento (da ricalibrare con il test dei 5 km della settimana 12)
@@ -38,7 +38,7 @@ export const WEEKS = [
   W('Specifico', 38, "45' facili", "Ritmo gara: 15' facili, 8 km continui a RG, 10' facili", '19 km facili', 'A completa, B mantenimento 20\'', 'Settimana più lunga del piano. Domenica è il 25 aprile: lungo con calma. Prova gel e colazione della gara.'),
   W('Specifico', 33, "45' facili", "Ritmo gara: 15' facili, 3 × 3 km a RG rec. 2', 10' facili", '15 km facili', 'A completa, B mantenimento 20\'', ''),
   W('Scarico pre-gara', 26, "40' facili", "Ritmo gara: 15' facili, 2 × 3 km a RG rec. 2', 10' facili", '12 km facili', 'Solo A leggera, 2 serie', 'Meno volume, stessa brillantezza.'),
-  W('Settimana gara', 14, "Sabato: 20' facili + 4 allunghi", "Mercoledì: 15' facili, 3 × 1 km a RG rec. 2', 10' facili", 'DOMENICA: GARA', 'Niente forza, solo mobilità', 'Dormi il più possibile tra mercoledì e venerdì. Gara: primi 5 km a 5\'45", poi RG.')
+  W('Settimana gara', 12, "20' facili + 4 allunghi", "15' facili, 3 × 1 km a RG rec. 2', 10' facili", 'SABATO SERA: GARA', 'Niente forza, solo mobilità', 'Martedì l\'ultima brillante, giovedì 20\' facili. Dormi il più possibile fino a venerdì. Sabato si corre di sera: pranzo leggero di carboidrati e spuntino 3 ore prima. Primi 5 km a 5\'45", poi RG.')
 ];
 
 export function shiftKey(k, n) { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
@@ -52,13 +52,13 @@ export function weekOf(k) {
 }
 
 // Seduta prevista dal modello settimanale (wd: 0 = domenica)
-export function slotOf(wd) { return { 2: 'A', 3: 'Q', 5: 'RUN', 6: 'B', 0: 'LONG', 1: 'VOLLEY', 4: 'VOLLEY' }[wd]; }
+export function slotOf(wd) { return { 2: 'A', 4: 'Q', 5: 'RUN', 6: 'B', 0: 'LONG', 1: 'VOLLEY' }[wd]; }
 export function sessionText(k, wd) {
   const w = weekOf(k); if (!w) return null;
   if (k === RACE.date) return 'GARA: primi 5 km a 5\'45", poi ritmo gara';
   const s = slotOf(wd);
   if (w.n === WEEKS.length) { // settimana gara
-    return { 3: w.q, 6: w.e, 2: "Mobilità 15' + 20' facili", 5: "Riposo o 20' facilissimi" }[wd] || null;
+    return { 2: w.q, 4: w.e, 5: "Riposo, solo mobilità 10'" }[wd] || null;
   }
   return { A: 'Forza A (' + w.f + ')', B: 'Forza B (' + w.f + ')', Q: w.q, RUN: w.e + ' + core', LONG: 'Lungo: ' + w.l }[s] || null;
 }
@@ -71,7 +71,7 @@ export function planContext(k) {
   const next = WEEKS[w.n] ? ` Settimana prossima: ${WEEKS[w.n].fase}, lungo ${WEEKS[w.n].l}.` : '';
   return head + `\nPreparazione mezza: settimana ${w.n} di ${w.tot} (${w.fase}), ${w.giorniAllaGara} giorni alla gara. Volume indicativo ${w.km} km. ` +
     `Sedute della settimana: corsa di qualità «${w.q}»; corsa facile «${w.e}»; lungo «${w.l}»; forza: ${w.f}.` + (w.nota ? ` Nota: ${w.nota}` : '') + next +
-    `\nModello: mar Forza A, mer qualità, ven facile + core, sab Forza B, dom lungo (lun/gio sera allena la pallavolo: la sera no, ma un pomeriggio libero si può usare). Si può spostare in base all'agenda, ma qualità e lungo mai in giorni consecutivi e mai gambe pesanti il giorno prima della qualità o del lungo.`;
+    `\nModello: mar Forza A breve, gio qualità, ven facile + core, sab Forza B, dom lungo. Da lunedì a mercoledì ha poco tempo: le corse vanno da giovedì a domenica, salvo un pomeriggio davvero libero in agenda (lun/gio sera allena la pallavolo: la corsa va finita almeno 1 ora prima). Si può spostare in base all'agenda, ma qualità e lungo mai in giorni consecutivi e mai gambe pesanti il giorno prima della qualità o del lungo.`;
 }
 
 export const ADAPT = `Adattamento HRV della corsa: verde+ = seduta come da piano (sulla qualità puoi aggiungere 1 ripetizione); verde = come da piano; giallo = la qualità diventa corsa facile di pari durata o -20%, il lungo -25% tutto facile; rosso = niente corsa, camminata 30' + mobilità, e la seduta saltata NON si recupera ammassandola. Se in una settimana ci sono 2 o più giorni gialli/rossi, togli la qualità e tieni il lungo accorciato. Il lungo è la seduta più importante: spostalo di un giorno piuttosto che saltarlo.`;

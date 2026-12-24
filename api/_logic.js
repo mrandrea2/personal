@@ -1,5 +1,8 @@
 // Stessa logica dell'app (readiness e prescrizione) in versione server, per le notifiche.
 import { weekOf as hmWeek, sessionText, slotOf } from './_plan.js';
+import '../public/motore.js';
+const M = globalThis.MOTORE;
+export function carichi(days, k) { const g = {}; for (const [d, h] of Object.entries(days)) if (h && h.wlog && h.wlog.length) g[d] = h.wlog; return M.stato(g, k, {}); }
 const DAY = 86400000;
 const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' });
 export function romeNow(ms = Date.now()) {
@@ -67,13 +70,16 @@ export function hmSession(k, wd, zone) {
 export function morningMessage(days, k, wd) {
   const A = analysis(days, k), h = days[k] || {};
   if (!A) return null;
-  const s = session(wd, A.zone, k);
+  const C = carichi(days, k), pesante = C.giudizio.liv === 'rischio';
+  // carico troppo alto: la qualità si trasforma in corsa facile anche con HRV buona
+  const s = session(wd, pesante && A.zone !== 'red' ? 'yellow' : A.zone, k);
   const bits = [`HRV ${A.F === 'hrvAM' ? 'mattino' : 'notte'} ${Math.round(A.today)} (media ${Math.round(A.base7)})`];
   if (h.sleep != null) bits.push(`sonno ${hm(h.sleep)}`);
   if (h.rhr != null) bits.push(`FC ${h.rhr}`);
+  if (C.storia >= 14) bits.push(`forma ${String(Math.round(C.forma)).replace('-', '−')}${pesante ? ', carico alto' : ''}`);
   return {
     title: `${ZLAB[A.zone]} · recupero ${A.score}/100`,
-    body: bits.join(' · ') + '. ' + (s ? 'Oggi: ' + s + '.' : wd === 1 || wd === 4 ? 'Stasera pallavolo: niente allenamento personale.' : 'Oggi riposo attivo: camminata 30\'.'),
+    body: bits.join(' · ') + '. ' + (s ? 'Oggi: ' + s + '.' : wd === 1 ? 'Stasera pallavolo: niente allenamento personale.' : 'Oggi riposo attivo: camminata 30\'.'),
     zone: A.zone
   };
 }
