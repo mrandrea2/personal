@@ -568,8 +568,8 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(isRace(d)) return {id:"RACE",title:"Gara: "+HM.race.name,dur:"circa 2 h",ex:["Si corre di sera: pranzo leggero, spuntino già provato 3 h prima","Primi 5 km a 5'45\", poi "+HM.race.pace,"Gel al km 8 e al km 15"],check:"Gara fatta"};
       if(hw.n===hw.tot && d.getDay()===4) return Object.assign({},SESS.RUN,{dur:"25 min",ex:[hw.e+" · "+HM.paces.facile]});
       if(id==="Q") return Object.assign({},SESS.Q,{title:soloFacile(hw.q)?"Corsa facile con allunghi":SESS.Q.title,ex:[hw.q,ritmiDi(hw.q)].concat(d.getDay()===4||d.getDay()===1?["Finisci almeno 1 ora prima della pallavolo"]:[])});
-      if(id==="LONG") return Object.assign({},SESS.LONG,{title:"Lungo: "+hw.l,ex:[hw.l,"Ritmo "+HM.paces.facile,"Porta acqua oltre i 75'"]});
-      if(id==="RUN") return Object.assign({},SESS.RUN,{dur:"30–50 min",ex:[hw.e+" · "+HM.paces.facile,core]});
+      if(id==="LONG") return Object.assign({},SESS.LONG,{title:"Lungo: "+hw.l,ex:[hw.l,ritmiDi(hw.l),"Porta acqua oltre i 75'"]});
+      if(id==="RUN") return Object.assign({},SESS.RUN,{dur:"30–50 min",ex:[hw.e,ritmiDi(hw.e),core]});
       if(id==="A"||id==="B") return Object.assign({},SESS[id],{dur:/mantenimento/.test(hw.f)&&id==="B"?"20 min":SESS[id].dur});
       return SESS[id];
     }
@@ -852,17 +852,16 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
         else if(z==="yellow"){ r.title="Qualità rimandata"; r.items=["Oggi corsa facile di pari durata: "+hw.e,"Ritmo "+P2.facile,"La qualità la recuperi solo se domani sei verde e il lungo non è il giorno dopo"]; }
         else { r.title="Niente corsa oggi"; r.items=["Camminata 30'","Mobilità 10': anche, polpacci, caviglie","La qualità di questa settimana salta: non si ammassa"]; }
       } else if(pid==="LONG"){
-        if(z==="push"||z==="green"){ r.title="Lungo: "+hw.l; r.items=["Ritmo "+P2.facile+(/RG/.test(hw.l)?" (le parti a RG a "+P2.gara+")":""),"Bevi ogni 20–25' oltre l'ora; prova qui gel e colazione della gara","Ultimi 10' devono essere i più sciolti"]; }
+        if(z==="push"||z==="green"){ r.title="Lungo: "+hw.l; r.items=[ritmiDi(hw.l),"Bevi ogni 20–25' oltre l'ora; prova qui gel e colazione della gara","Ultimi 10' devono essere i più sciolti"]; }
         else if(z==="yellow"){ r.title="Lungo accorciato"; r.items=["Circa il 25% in meno di "+hw.l+", tutto facile","Niente parti a ritmo gara oggi","Se domani sei verde puoi spostarlo a domani intero"]; }
         else { r.title="Lungo rimandato"; r.items=["Oggi camminata 30' + mobilità","Lungo spostato a domani se sarai giallo o verde","Se salta, la settimana va bene lo stesso"]; }
       } else {
-        if(z==="push"||z==="green"){ r.title="Corsa facile"; r.items=[hw.e+" · "+P2.facile,z==="push"?"Puoi aggiungere 4 allunghi da 20\" alla fine":"Se respiri a frasi corte, rallenta","Core: dead bug e plank, 2 giri"]; }
+        if(z==="push"||z==="green"){ r.title="Corsa facile"; r.items=[hw.e,ritmiDi(hw.e),z==="push"?"Puoi aggiungere 4 allunghi da 20\" alla fine":"Se respiri a frasi corte, rallenta","Core: dead bug e plank, 2 giri"]; }
         else if(z==="yellow"){ r.title="Corsa facile corta"; r.items=["20–25' facilissimi, oppure camminata veloce","Niente allunghi"]; }
         else { r.title="Niente corsa oggi"; r.items=["Camminata 30'","Mobilità 10'"]; }
       }
       if(zones() && z!=="red"){
-        if(pid==="Q" && z!=="yellow") r.items.push("I tuoi ritmi: soglia (Z4) "+zoneTxt(null,3)+"; ritmo gara 5'40\"/km; recuperi in Z1");
-        else r.items.push("Il tuo ritmo facile (Z2): "+zoneTxt(null,1)+". Se la FC sale sopra, rallenta anche camminando un tratto");
+        var Lz=statoDi(d).soglia; if(Lz && (pid!=="Q" || z==="yellow" || soloFacile(hw.q))) r.items.push("Controllo: resta sotto "+Math.round(Lz.bpm*0.89)+" battiti; se li superi, rallenta");
       }
     } else if(strength){
       var main = pid==="B" ? "sull'affondo indietro" : "sul goblet squat";
@@ -925,9 +924,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   // mostra solo i ritmi che servono in quella seduta: il ritmo gara non deve comparire in una corsa facile
   function soloFacile(txt){ return !/soglia|RG|brillante|tutta|salita/.test(txt); }
   function ritmiDi(txt){
-    var P=HM.paces, l=["Tratti facili: "+P.facile];
-    if(/soglia/.test(txt)) l.push("soglia: "+(RUN.tPace?secTxt(RUN.tPace)+"/km":P.soglia));
-    if(/RG/.test(txt)) l.push("RG = ritmo gara: "+P.gara);
+    var P=HM.paces, B=MOTORE.bersagli(RUN,statoDi(today())), r=function(b){ return secTxt(b.passo[0])+"–"+secTxt(b.passo[1])+"/km"; }, l=[(soloFacile(txt)?"Ritmo di oggi: ":"Tratti facili: ")+r(B.facile)];
+    if(/soglia/.test(txt)) l.push("soglia: "+r(B.soglia));
+    if(/RG/.test(txt)) l.push("RG (ritmo gara): "+r(B.gara));
     return l.join(" · ");
   }
   function renderOggi(){
@@ -1416,7 +1415,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     var k=key(d), u=watchUrl[k];
     return '<div class="label" style="margin-top:8px">Sul Watch · circa '+MOTORE.durataPassi(W.b)+'\'</div><ul>'+MOTORE.descrivi(W.b).map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+'</ul><div class="row" style="display:flex;gap:8px;flex-wrap:wrap">'+
       (u?'<a class="btn dark" href="'+u+'" target="_blank" rel="noopener">Apri il file</a>'+(watchFile[k]?'<button class="btn light" data-act="watchshare">Condividi o salva</button>':''):'<button class="btn dark" data-act="watch">'+(watchBusy?'Preparo…':'Prepara per il Watch')+'</button>')+'</div>'+
-      (u?'<div class="small" style="opacity:.9">Tocca il file scaricato: si apre in Allenamento (Fitness) e da lì lo aggiungi al Watch.</div>':'')+(watchMsg?'<div class="small">'+esc(watchMsg)+'</div>':'');
+      (u?'<div class="small" style="opacity:.9">Tocca il file scaricato: si apre in Fitness, da lì aggiungilo al Watch. Poi sul Watch: Allenamento → Corsa → tocca i tre puntini (o il timer) e scegli la seduta.</div>':'')+(watchMsg?'<div class="small">'+esc(watchMsg)+'</div>':'');
   }
   async function watchPrepara(){
     var d=current, k=key(d), W=watchBlocchi(d); if(!W||watchBusy) return; watchBusy=true; watchMsg=""; renderOggi();
