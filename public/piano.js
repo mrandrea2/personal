@@ -66,7 +66,7 @@
   function sedute(w, ctx) {
     ctx = ctx || {}; var out = {}, fz = w.n >= 21 ? 'gara' : w.n >= 15 ? 'specifico' : w.n >= 7 ? 'sviluppo' : 'base';
     var forza = function (id) { var x = FORZA[fz][id]; if (!x || !w.serie) return null; return { id: id, tipo: 'forza', titolo: 'Forza ' + id + ' · ' + x[0], min: x[1], righe: x[2].map(function (r) { return r.replace('{s}', w.serie); }), scopo: id === 'A' ? 'Protegge ginocchia e tendini e rende la corsa più economica.' : 'Busto e piedi forti: tieni la postura negli ultimi chilometri.' }; };
-    var corsa = function (id, titolo, testo, scopo) { var b = M.passiDaTesto(testo, M.bersagli(ctx.run || {}, ctx.stato)); return { id: id, tipo: 'corsa', titolo: titolo, testo: testo, scopo: scopo, passi: b, min: b ? M.durataPassi(b) : 45, km: b ? M.kmPassi(b) : 0, facile: soloFacile(testo) }; };
+    var corsa = function (id, titolo, testo, scopo) { var b = M.passiDaTesto(testo, M.bersagli(ctx.run || {}, ctx.stato)); return { id: id, tipo: 'corsa', titolo: titolo, testo: testo, scopo: scopo, passi: b, min: b ? M.durataPassi(b) : 45, km: b ? M.kmPassi(b) : 0, facile: soloFacile(testo), test: /^TEST/.test(testo), lavoro: M.minutiLavoro(b) }; };
     if (w.n < WEEKS.length) {
       var lt = w.l, tetto = null;
       if (ctx.lungo28 != null) { // il lungo cresce al massimo di 2 km rispetto al più lungo delle ultime 4 settimane
@@ -112,12 +112,12 @@
   }
 
   // Abbina ciò che è stato fatto alle sedute previste
-  function fatte(lun, giorni, S, prima, fissi) {
+  function fatte(lun, giorni, S, prima, fissi, chiusa) {
     // una seduta che Andrea ha messo in un giorno successivo resta lì: la corsa già fatta non la «consuma»
     var out = {}, preso = {}, dopo = function (id, k) { return Object.keys(fissi || {}).some(function (q) { return q > k && q <= shift(lun, 6) && fissi[q] === id; }); };
     for (var i = 0; i < 7; i++) {
       var k = shift(lun, i); (giorni[k] || []).forEach(function (l) {
-        var id = null, prev = l.sess || (prima && prima[k]) || ABIT[wday(k)];
+        var id = null, prev = l.sess || (fissi && fissi[k]) || (prima && prima[k]) || ABIT[wday(k)];
         if (l.tipo === 'corsa' && l.min >= 12) {
           if (prev === 'LONG' && S.LONG && !preso.LONG && ((l.km || 0) >= S.LONG.km * 0.7 || l.min >= S.LONG.min * 0.7)) id = 'LONG';
           else if (prev === 'Q' && S.Q && !preso.Q) id = 'Q';
@@ -129,6 +129,11 @@
         if (id) { if (id !== 'EXTRA' && id !== 'SPORT') preso[id] = k; if (!out[k] || out[k] === 'EXTRA' || id === 'LONG' || id === 'Q') out[k] = id; }
       });
     }
+    // a settimana finita, senza un lungo riconosciuto, vale la corsa più lunga se è quasi quella prevista
+    if (chiusa && S.LONG && !preso.LONG) {
+      var mx = null; Object.keys(out).forEach(function (k) { if (out[k] === 'Q') return; (giorni[k] || []).forEach(function (l) { if (l.tipo === 'corsa' && (l.km || 0) >= S.LONG.km * 0.85 && (!mx || l.km > mx.km)) mx = { k: k, km: l.km }; }); });
+      if (mx) { var era = out[mx.k]; if (preso[era] === mx.k) delete preso[era]; out[mx.k] = 'LONG'; preso.LONG = mx.k; }
+    }
     return { giorni: out, sedute: preso };
   }
 
@@ -136,12 +141,12 @@
   // agenda[k] = { corsa:[[da,a]…], forza:[[da,a]…], festivo } · vincoli[k] = { tipo:'no'|'sport', nome } · fissi[k] = id · prima[k] = id assegnato in precedenza
   function pianifica(x) {
     var w = weekOf(x.lun); if (!w) return null;
-    var S = sedute(w, x.ctx), F = fatte(x.lun, x.giorni || {}, S, x.prima, x.fissi), V = x.vincoli || {}, P = x.fissi || {}, A = x.agenda || {}, pr = x.prima || {};
+    var S = sedute(w, x.ctx), F = fatte(x.lun, x.giorni || {}, S, x.prima, x.fissi, x.oggi > shift(x.lun, 6)), V = x.vincoli || {}, P = x.fissi || {}, A = x.agenda || {}, pr = x.prima || {};
     var giorni = {}, liberi = [], rest = ['LONG', 'Q', 'A', 'RUN', 'B'].filter(function (id) { return S[id] && !F.sedute[id]; });
     for (var i = 0; i < 7; i++) {
       var k = shift(x.lun, i), g = { k: k, id: null };
       if (k === RACE.date) { g.id = 'GARA'; g.stato = 'previsto'; }
-      else if (F.giorni[k]) { g.id = F.giorni[k]; g.stato = 'fatto'; }
+      else if (F.giorni[k]) { g.id = F.giorni[k]; g.stato = 'fatto'; if (g.id === 'SPORT' && V[k] && V[k].nome) g.nome = V[k].nome; }
       else if (k < x.oggi) { g.id = pr[k] && S[pr[k]] ? pr[k] : null; g.stato = g.id ? 'saltato' : 'riposo'; }
       else if (V[k]) { g.id = V[k].tipo === 'sport' ? 'SPORT' : null; g.stato = V[k].tipo === 'sport' ? 'sport' : 'bloccato'; g.nome = V[k].nome; }
       else { g.stato = 'libero'; liberi.push(k); }
@@ -162,6 +167,7 @@
       if (ag && ag.festivo && s.tipo === 'corsa' && wday(k) > 0 && wday(k) < 6) v = Math.max(v, id === 'LONG' ? 3 : 3);
       if (ag) { var o = orario(s.tipo === 'corsa' ? ag.corsa : ag.forza, s.min, s.tipo, fest); if (!o) return null; orari[id + k] = o; }
       if (id === 'Q' && !s.facile && (x.fragile || (x.zona === 'red' && diff(k, x.oggi) < 2))) return null; // dopo giorni di fatica la qualità non si recupera
+      if (k === x.oggi && x.ora >= 1200 && pr[k] !== id) return null; // dopo le 20 non si aggiunge niente di nuovo a oggi
       if (k === x.oggi) { if (x.zona === 'red') return null; if (x.zona === 'yellow' && (id === 'Q' && !s.facile || id === 'LONG')) v -= 12; }
       if (pr[k] === id) v += 3; // non cambiare senza motivo
       return v;
@@ -201,22 +207,37 @@
     return { w: w, sedute: S, fatte: F.sedute, giorni: giorni, fuori: fuori, km: Math.round(km), corse: ['LONG', 'Q', 'RUN'].filter(function (id) { return S[id]; }).length };
   }
 
-  // La seduta del giorno, adattata a come stai. zona: push | green | yellow | red | none
-  function adatta(id, S, zona, carico, B) {
-    var s = S[id]; if (!s) return null; var o = Object.assign({}, s, { originale: s.titolo });
-    var facile = function (min, titolo, motivo) { var b = [{ ripeti: 1, passi: [Object.assign({ t: 'lavoro', nome: 'Facile', sec: min * 60 }, B.facile)] }]; return Object.assign(o, { titolo: titolo, testo: min + "' facili", passi: b, min: min, km: M.kmPassi(b), facile: true, adattata: true, motivo: motivo, scopo: 'Muoverti senza aggiungere fatica.' }); };
-    if (zona === 'red') return Object.assign(o, { tipo: 'recupero', titolo: 'Recupero', testo: '', passi: null, righe: ["Camminata 20–30 minuti, anche con Sofia", "Mobilità 10 minuti: anche, caviglie, schiena"], min: 30, km: 0, adattata: true, motivo: 'Più segnali di fatica insieme: ' + (s.tipo === 'corsa' ? 'la corsa' : 'la forza') + ' di oggi si sposta o salta, senza recuperarla a tutti i costi.', scopo: 'Oggi il recupero è l\'allenamento.' });
-    if (s.tipo === 'forza') { if (zona !== 'yellow') return o; return Object.assign(o, { adattata: true, righe: s.righe.map(function (r) { return r.replace(/· 3 ×/, '· 2 ×'); }), min: Math.round(s.min * 0.75), motivo: 'Recupero parziale: una serie in meno, ti fermi 3–4 ripetizioni prima del limite.' }); }
+  // La seduta del giorno, adattata a come stai. zona: push | green | yellow | red | none (già comprensiva di check-in e fastidi)
+  // dol = { v: 0 nessuno | 1 lieve | 2 medio | 3 forte, z: zona del corpo, giorni: da quanti giorni } · domani = id della seduta di domani
+  // sera = sono passate le 18: con recupero parziale e il lungo domani, una corsa facile si può saltare
+  function adatta(id, S, zona, carico, B, dol, domani, sera) {
+    var s = S[id]; if (!s) return null; var o = Object.assign({}, s, { originale: s.titolo, kmPieni: s.km }), dv = dol && dol.v || 0, dove = dol && dol.z ? ' (' + dol.z + ')' : '', aLungo = dol && dol.giorni >= 4;
+    var facile = function (min, titolo, motivo) { var b = [{ ripeti: 1, passi: [Object.assign({ t: 'lavoro', nome: 'Facile', sec: min * 60 }, B.facile)] }]; return Object.assign(o, { titolo: titolo, testo: min + "' facili", passi: b, min: min, km: M.kmPassi(b), facile: true, test: false, lavoro: 0, adattata: true, motivo: motivo, scopo: 'Muoverti senza aggiungere fatica.' }); };
+    if (dv >= 2) return Object.assign(o, { tipo: 'recupero', titolo: s.tipo === 'forza' ? 'Niente gambe oggi' : 'Niente corsa', testo: '', passi: null, righe: ['Camminata solo se non dà fastidio', 'Se vuoi: parte alta e core, senza caricare la zona'], min: 20, km: 0, adattata: true, dolore: true, motivo: 'Dolore ' + (dv === 3 ? 'forte' : 'medio') + dove + ': correrci sopra allunga i tempi. Domani mattina si rivaluta.' + (dv === 3 || aLungo ? ' Fallo vedere da un fisioterapista o dal medico.' : ''), scopo: 'Prima passa il dolore, poi si riparte da una corsa corta e facile.' });
+    if (zona === 'red') return Object.assign(o, { tipo: 'recupero', titolo: 'Recupero', testo: '', passi: null, righe: ['Camminata 20–30 minuti, anche con Sofia', 'Mobilità 10 minuti: anche, caviglie, schiena'], min: 30, km: 0, adattata: true, motivo: 'Più segnali di fatica insieme: ' + (s.tipo === 'corsa' ? 'la corsa' : 'la forza') + ' di oggi si sposta o salta, senza recuperarla a tutti i costi.', scopo: 'Oggi il recupero è l\'allenamento.' });
+    var parz = dv === 1 ? 'Fastidio lieve' + dove + (aLungo ? ' da ' + dol.giorni + ' giorni: fallo vedere prima di aumentare. Oggi' : ': oggi') : 'Recupero parziale:';
+    if (s.tipo === 'forza') { if (zona !== 'yellow') return o; return Object.assign(o, { adattata: true, righe: s.righe.map(function (r) { return r.replace(/· 3 ×/, '· 2 ×'); }), min: Math.round(s.min * 0.75), motivo: parz + ' una serie in meno, ti fermi 3–4 ripetizioni prima del limite' + (dv === 1 ? ' e salti ciò che dà fastidio.' : '.') }); }
     if (zona === 'yellow') {
-      if (id === 'LONG') { var km = Math.max(5, Math.round(s.km * 0.75)), b = [{ ripeti: 1, passi: [Object.assign({ t: 'lavoro', nome: 'Facile', km: km }, B.facile)] }]; return Object.assign(o, { titolo: 'Lungo ridotto · ' + km + ' km', testo: km + ' km facili', passi: b, min: M.durataPassi(b), km: km, facile: true, adattata: true, motivo: 'Recupero parziale: un quarto in meno e tutto facile. Conta come lungo.' }); }
-      return facile(id === 'Q' ? 30 : 25, id === 'Q' ? 'Corsa facile al posto della qualità' : 'Corsa facile corta', 'Recupero parziale: oggi niente intensità.');
+      if (id === 'RUN' && sera && domani === 'LONG') return Object.assign(o, { tipo: 'recupero', titolo: 'Lascia stare', testo: '', passi: null, righe: ['Al massimo una camminata breve', 'A letto prima: è il modo migliore per preparare il lungo'], min: 20, km: 0, adattata: true, salta: true, motivo: (dv === 1 ? 'Fastidio lieve' + dove : 'Recupero parziale') + ', è già sera e domani c\'è il lungo: questa corsa si può saltare, il lungo no.', scopo: 'Arrivare fresco al lungo di domani.' });
+      if (id === 'LONG') { var km = Math.max(5, Math.round(s.km * 0.75)), b = [{ ripeti: 1, passi: [Object.assign({ t: 'lavoro', nome: 'Facile', km: km }, B.facile)] }]; return Object.assign(o, { titolo: 'Lungo ridotto · ' + km + ' km', testo: km + ' km facili', passi: b, min: M.durataPassi(b), km: km, facile: true, test: false, lavoro: 0, adattata: true, motivo: parz + ' un quarto in meno e tutto facile. Conta come lungo.' }); }
+      return facile(id === 'Q' && !s.facile ? 30 : 25, id === 'Q' && !s.facile ? 'Corsa facile al posto della qualità' : 'Corsa facile corta', parz + (id === 'Q' && !s.facile ? ' niente intensità.' : ' più corta e tutta facile.') + (domani === 'LONG' && dv !== 1 ? ' Domani hai il lungo: se le gambe sono pesanti, cammina e basta.' : ''));
     }
     if (carico === 'rischio' && id === 'Q' && !s.facile) return facile(30, 'Corsa facile al posto della qualità', 'Il carico è salito in fretta negli ultimi 7 giorni: l\'intensità aspetta.');
     if (carico === 'rischio' && id === 'RUN' && s.min > 25) return facile(25, 'Corsa facile corta', 'Il carico è salito in fretta negli ultimi 7 giorni: bastano 25 minuti.');
     return o;
   }
 
+  // La seduta detta in mezza frase, per testata e notifiche
+  function cosa(s, B) {
+    if (!s) return ''; var r = M.mmss(B.facile.passo[0]) + '–' + M.mmss(B.facile.passo[1]) + '/km', n = function (x) { return M.vir(M.r1(x)); };
+    if (s.tipo === 'forza') return s.titolo.replace(/^Forza [AB] · /, '') + ', ' + s.min + ' minuti';
+    if (s.salta) return 'È già sera e domani c\'è il lungo: questa corsa si può saltare';
+    if (s.tipo !== 'corsa') return s.titolo;
+    if (s.id === 'LONG' && s.facile) return n(s.km) + ' km facili' + (s.adattata && s.kmPieni > s.km ? ' invece di ' + n(s.kmPieni) : '') + ' a ' + r + ', circa ' + s.min + ' minuti';
+    if (s.facile && !/allunghi/.test(s.testo)) return s.min + ' minuti facili a ' + r;
+    return s.titolo + ', ' + s.min + ' minuti in tutto';
+  }
   function hhmm(m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2); }
   function quando(o) { return o ? hhmm(o.da) + '–' + hhmm(o.a) : ''; }
-  G.PIANO = { RACE: RACE, START: START, WEEKS: WEEKS, weekOf: weekOf, sedute: sedute, pianifica: pianifica, adatta: adatta, fatte: fatte, orario: orario, disponibilita: disponibilita, quando: quando, lunedi: lunedi, wday: wday, diff: diff, soloFacile: soloFacile, ABIT: ABIT, FORZA: FORZA };
+  G.PIANO = { RACE: RACE, START: START, WEEKS: WEEKS, weekOf: weekOf, sedute: sedute, pianifica: pianifica, adatta: adatta, cosa: cosa, fatte: fatte, orario: orario, disponibilita: disponibilita, quando: quando, lunedi: lunedi, wday: wday, diff: diff, soloFacile: soloFacile, ABIT: ABIT, FORZA: FORZA };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

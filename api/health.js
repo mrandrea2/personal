@@ -9,7 +9,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { syncStrava } from './_strava.js';
 import { sendAll } from './push.js';
-import { romeNow, morningMessage } from './_logic.js';
+import { romeNow, morningMessage, dopoAllenamento } from './_logic.js';
 import '../public/motore.js';
 import SEED from './_seed.js';
 
@@ -506,11 +506,11 @@ function parseWorkout(b, seen) {
   // minuti per fascia di 5 battiti: servono per intensità e zone
   const hs = hp.filter(x => x.t >= start && x.t <= end + 60000 && x.v > 40 && x.v < 220).sort((a, c) => a.t - c.t);
   if (hs.length >= 20) { const hb = {}; hs.forEach((x, i) => { const dt = i < hs.length - 1 ? Math.min(60000, hs[i + 1].t - x.t) : 0, f = Math.floor(x.v / 5) * 5; hb[f] = (hb[f] || 0) + dt / 60000; }); for (const f of Object.keys(hb)) { hb[f] = r1(hb[f]); if (!hb[f]) delete hb[f]; } lg.hb = hb; }
-  // tempo e FC media di ogni km (solo se i dati coprono tutta la corsa)
+  // tempo, FC media e secondi da fermo di ogni km (solo se i dati coprono tutta la corsa). Fermo = meno di 0,8 m/s per almeno 8 secondi
   if (tipo === 'corsa' && !tagliato && km >= 3 && dIn.length >= 20) {
-    const ds = [...dIn].sort((a, c) => a.t - c.t), sp = []; let cum = 0, t0 = ds[0].t, next = 1;
-    for (let i = 0; i < ds.length; i++) { const da = ds[i].t, a = i < ds.length - 1 ? Math.min(ds[i + 1].t, da + 60000) : da, prima = cum; cum += ds[i].v;
-      while (cum >= next && ds[i].v > 0) { const tx = da + (a - da) * (next - prima) / ds[i].v, f = hs.filter(x => x.t >= t0 && x.t < tx).map(x => x.v), sec = Math.round((tx - t0) / 1000); if (sec > 120 && sec < 1200) sp.push([sec, f.length ? Math.round(f.reduce((q, w) => q + w, 0) / f.length) : 0]); t0 = tx; next++; } }
+    const ds = [...dIn].sort((a, c) => a.t - c.t), sp = []; let cum = 0, t0 = ds[0].t, next = 1, fermo = 0;
+    for (let i = 0; i < ds.length; i++) { const da = ds[i].t, a = i < ds.length - 1 ? Math.min(ds[i + 1].t, da + 60000) : da, prima = cum, dt = (a - da) / 1000; if (dt >= 8 && ds[i].v * 1000 / dt < 0.8) fermo += dt; cum += ds[i].v;
+      while (cum >= next && ds[i].v > 0) { const tx = da + (a - da) * (next - prima) / ds[i].v, f = hs.filter(x => x.t >= t0 && x.t < tx).map(x => x.v), sec = Math.round((tx - t0) / 1000); if (sec > 120 && sec < 1200) { const x = [sec, f.length ? Math.round(f.reduce((q, w) => q + w, 0) / f.length) : 0]; if (fermo >= 10) x.push(Math.round(fermo)); sp.push(x); } fermo = 0; t0 = tx; next++; } }
     if (sp.length >= 3) lg.sp = sp;
   }
   seen.allenamento = { tipo, min, campioni_fc: hr.length, km: lg.km || 0, incompleto: !!tagliato };
@@ -698,8 +698,8 @@ export default async function handler(req, res) {
             const ks = []; for (let i = 0; i < 62; i++) { const d = new Date(now.key + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - i); ks.push(d.toISOString().slice(0, 10)); }
             const [v] = await redis(conf, [['HMGET', KEY, ...ks]]); const all = {};
             (v.result || []).forEach((x, i) => { if (x) try { all[ks[i]] = JSON.parse(x); } catch {} });
-            const [st] = await redis(conf, [['GET', 'coach:stato']]); let testi = null; try { testi = JSON.parse(st.result).testi; } catch {}
-            const msg = morningMessage(all, now.key, testi);
+            const [st] = await redis(conf, [['GET', 'coach:stato']]); let stato = null; try { stato = JSON.parse(st.result); } catch {}
+            const msg = morningMessage(all, now.key, stato);
             if (msg) await sendAll(conf, { ...msg, url: '/', tag: 'mattino' });
           }
         }
@@ -707,6 +707,16 @@ export default async function handler(req, res) {
       if (v2 && !(req.query && req.query.json)) {
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         return res.status(200).send(testoControllo(giorni, oggi, prima, ora, seen.sonno_pezzi, (incoming[oggi] || {}).sleepStima));
+      }
+      // comando «Allenamento»: l'analisi della seduta appena finita
+      if (seen.allenamento && !(req.query && req.query.json)) {
+        try {
+          const k = keys[keys.length - 1], lg = incoming[k].wlog[incoming[k].wlog.length - 1], ks = Array.from({ length: 90 }, (_, i) => shiftDay(k, -i));
+          const [v, st] = await redis(conf, [['HMGET', KEY, ...ks], ['GET', 'coach:stato']]), all = {}; let stato = null; try { stato = JSON.parse(st.result); } catch {}
+          (v.result || []).forEach((x, i) => { if (x) try { all[ks[i]] = JSON.parse(x); } catch {} });
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          return res.status(200).send(dopoAllenamento(all, k, lg, stato));
+        } catch (e) { log.analisi = 'errore: ' + e.message; }
       }
       return res.status(200).json({ ok: true, ...log, controllo });
     }
