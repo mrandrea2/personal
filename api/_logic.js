@@ -1,73 +1,45 @@
-// Stessa logica dell'app (readiness e prescrizione) in versione server, per le notifiche.
+// Recupero, carico, analisi e decisione stanno in /public/motore.js, lo stesso file dell'app: qui solo l'ora di Roma e i testi delle notifiche.
+// stato = quello che l'app salva in coach:stato { testi, run, registro }.
 import { riserva } from './_plan.js';
 import '../public/motore.js';
 const M = globalThis.MOTORE;
-export function carichi(days, k) { const g = {}; for (const [d, h] of Object.entries(days)) if (h && h.wlog && h.wlog.length) g[d] = h.wlog; return M.stato(g, k, {}); }
-const DAY = 86400000;
 const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' });
 export function romeNow(ms = Date.now()) {
   const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
   const wd = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[p.weekday];
   return { key: `${p.year}-${p.month}-${p.day}`, hour: +p.hour, minute: +p.minute, wd };
 }
-export function shiftKey(k, n) { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-const mean = l => l.reduce((a, b) => a + b, 0) / l.length;
-const sd = l => { const m = mean(l); return Math.sqrt(mean(l.map(x => (x - m) ** 2))); };
-const hm = h => { const t = Math.round(h * 60); return Math.floor(t / 60) + 'h' + String(t % 60).padStart(2, '0'); };
-
-// Quale HRV usare: la misura standard del mattino (Respira 1') quando ce n'è abbastanza, altrimenti quella notturna.
-// Le due serie non si mescolano mai nella stessa linea di base.
-export function hrvField(days, k) {
-  const h = days[k] || {}; let n = 0;
-  for (let i = 0; i < 14; i++) { const x = days[shiftKey(k, -i)]; if (x && x.hrvMat != null) n++; }
-  return h.hrvMat != null && n >= 5 ? 'hrvMat' : 'hrv';
+export const shiftKey = M.shift, hm = M.ore;
+export function carichi(days, k, stato) {
+  const g = {}, reg = (stato && stato.registro) || {};
+  for (const d of new Set([...Object.keys(days), ...Object.keys(reg)])) { const l = M.seduteDi((days[d] || {}).wlog, reg[d]); if (l.length) g[d] = l; }
+  return M.stato(g, k, (stato && stato.run) || {});
 }
-export function analysis(days, k) {
-  const F = hrvField(days, k), h = days[k]; if (!h || h[F] == null) return null;
-  const ser = (f, a, b) => { const l = []; for (let i = a; i <= b; i++) { const x = days[shiftKey(k, -i)]; if (x && x[f] != null) l.push(x[f]); } return l; };
-  const l7 = ser(F, 0, 6), ref = ser(F, 1, 60); if (l7.length < 3) return null;
-  const base = mean(l7.map(Math.log)), A = { h, F, today: h[F], base7: Math.exp(base), n: ref.length };
-  if (ref.length >= 10) { const lr = ref.map(Math.log), m = mean(lr), s = sd(lr) || 0.05; A.z = (Math.log(A.today) - m) / s; A.lo = Math.exp(m - 0.5 * s); A.hi = Math.exp(m + 0.5 * s); A.baseState = base < m - 0.5 * s ? 'sotto' : base > m + 0.5 * s ? 'sopra' : 'normale'; }
-  const r28 = ser('rhr', 1, 28); A.rhrDelta = h.rhr != null && r28.length >= 5 ? h.rhr - mean(r28) : null;
-  A.sleep = h.sleep;
-  const clamp = x => Math.max(0, Math.min(100, x)), parts = [];
-  parts.push([35, A.z != null ? clamp((A.z + 1.5) / 2 * 100) : clamp((A.today / A.base7 - 0.75) / 0.35 * 100)]);
-  if (A.baseState) parts.push([15, A.baseState === 'sotto' ? 35 : 100]);
-  if (A.rhrDelta != null) parts.push([20, clamp(100 - A.rhrDelta / 7 * 100)]);
-  if (A.sleep != null) parts.push([20, clamp(20 + (A.sleep - 4) / 3 * 80 - (h.awake > 90 ? 10 : 0))]);
-  const w = parts.reduce((a, p) => a + p[0], 0);
-  A.score = Math.round(parts.reduce((a, p) => a + p[0] * p[1], 0) / w);
-  const sig = [];
-  if ((A.z != null && A.z < -1) || A.today / A.base7 < 0.85) sig.push('hrv');
-  const s28 = ser('hrSleep', 1, 28); A.hrSleepDelta = h.hrSleep != null && s28.length >= 5 ? h.hrSleep - mean(s28) : null;
-  if ((A.rhrDelta != null && A.rhrDelta >= 4) || (A.rhrDelta == null && A.hrSleepDelta != null && A.hrSleepDelta >= 4)) sig.push('fc');
-  if ((A.sleep != null && A.sleep < 5.5) || h.awake > 120) sig.push('sonno');
-  if (A.baseState === 'sotto') sig.push('base');
-  const nb = sig.length;
-  A.zone = nb >= 3 || (nb === 2 && sig.includes('base') && sig.includes('hrv')) ? 'red' : nb === 2 ? 'yellow' : (A.score >= 75 && nb === 0 && A.today / A.base7 >= 0.95 && !(A.sleep != null && A.sleep < 6) && !(h.awake > 90)) ? 'push' : 'green';
-  const band = { push: [75, 100], green: [55, 74], yellow: [40, 54], red: [0, 39] }[A.zone]; A.score = Math.max(band[0], Math.min(band[1], A.score));
-  return A;
+// La decisione del giorno con gli stessi dati e la stessa funzione dell'app
+export function decidi(days, k, stato) {
+  const S = stato || {}, testi = { ...(S.testi || {}) }; testi[k] = testi[k] || riserva(k); testi[shiftKey(k, 1)] = testi[shiftKey(k, 1)] || riserva(shiftKey(k, 1));
+  if (!testi[k]) return null;
+  const q = M.dolore(S.registro || {}, k), C = carichi(days, k, S), A = M.recupero(days, k);
+  testi[k] = { ...testi[k], dol: q ? q.v : 0 };
+  return { A, C, D: M.decidi(testi, k, A, C.giudizio.liv === 'rischio') };
 }
-export const ZLAB = { push: 'Ben recuperato', green: 'Verde', yellow: 'Giallo', red: 'Rosso' };
-// La seduta di oggi: quella salvata dall'app (stesso piano che vedi sul telefono), adattata al recupero di stamattina
-export function sedutaOggi(testi, k, zona, pesante) {
-  const x = (testi && testi[k]) || riserva(k); if (!x) return null;
-  if (x.id === 'GARA') return { txt: 'Oggi si corre: ' + x.t + '. Primi 5 km trattenuti.', allena: false };
-  if (x.id === 'RIPOSO') return { txt: 'Oggi riposo: fa parte del piano.', allena: false };
-  if (x.id === 'FATTO') return { txt: 'Seduta di oggi già fatta.', allena: false };
-  if (x.id === 'SPORT') return { txt: `Oggi ${x.t || 'altro sport'}: niente corsa.`, allena: false };
-  if (zona === 'red') return { txt: 'Oggi recupero: camminata 20–30 minuti. La seduta si sposta o salta, ci pensa il piano.', allena: false };
-  const facile = zona === 'yellow' || (pesante && x.id === 'Q' && !x.f), t = facile ? x.y || x.t : x.t;
-  return { txt: `Oggi: ${t}${!facile && x.min ? `, ${x.min} minuti` : ''}${x.ora ? `, ${x.ora}` : ''}${!facile && x.r ? '. ' + x.r : ''}.`, allena: true };
+const alle = D => (D.ora ? ` Ore ${D.ora.split('–')[0]}.` : '');
+export function morningMessage(days, k, stato) {
+  const x = decidi(days, k, stato); if (!x || !x.D || !x.A) return null;
+  return { title: `${x.D.titolo.replace(/\.$/, '')} · recupero ${x.A.score}/100`, body: `${x.D.testo}${alle(x.D)}${x.D.allena && x.C.giudizio.liv === 'rischio' ? ' Carico alto: niente extra.' : ''}`, zone: x.D.zona };
 }
-export function morningMessage(days, k, testi) {
-  const A = analysis(days, k), h = days[k] || {};
-  if (!A) return null;
-  const C = carichi(days, k), pesante = C.giudizio.liv === 'rischio', s = sedutaOggi(testi, k, A.zone, pesante);
-  const bits = [`HRV ${Math.round(A.today)} (media ${Math.round(A.base7)})`];
-  if (h.sleep != null) bits.push(`sonno ${hm(h.sleep)}`);
-  if (h.rhr != null) bits.push(`FC ${h.rhr}`);
-  if (pesante) bits.push('carico alto');
-  return { title: `${ZLAB[A.zone]} · recupero ${A.score}/100`, body: (s ? s.txt + ' ' : '') + bits.join(' · ') + '.', zone: A.zone };
+export function promemoriaSeduta(days, k, stato, ora) {
+  const x = decidi(days, k, stato); if (!x || !x.D || !x.D.allena) return null;
+  return { title: x.D.titolo.replace(/\.$/, ''), body: `${x.D.cosa}.${x.D.ora && +x.D.ora.slice(0, 2) >= (ora || 0) ? alle(x.D) : ''}` };
 }
-export { hm };
+// Analisi scritta subito dopo l'allenamento: la mostra il comando «Allenamento» sull'iPhone
+export function dopoAllenamento(days, k, lg, stato) {
+  const S = stato || {}, C = carichi(days, k, S), pv = ((S.registro || {})[k] || {}).pv, d = (S.testi || {})[shiftKey(k, 1)] || riserva(shiftKey(k, 1)), v = n => M.vir(M.r1(n));
+  const prev = lg.tipo === 'corsa' && pv ? { id: pv.id, facile: !!pv.f, test: !!pv.te, min: pv.min, km: pv.km, lavoro: pv.l, passo: M.bersagli(S.run || {}, C).facile.passo } : null;
+  const R = M.analizza(lg, C, prev, M.rifPrima(C, k)), out = [R.titolo];
+  out.push([lg.km ? `${v(lg.km)} km${lg.parziale ? ' (parziali)' : ''}` : null, `${lg.min} minuti`, lg.km && !lg.parziale ? `${M.mmss(lg.min * 60 / lg.km)}/km` : null, lg.hr ? `${lg.hr} battiti` : null].filter(Boolean).join(' · '));
+  if (R.righe.length) out.push('', ...R.righe.map(r => `${{ ok: '✓', warn: '!', bad: '!', info: '·' }[r.s]} ${r.n}: ${r.v}`));
+  if (R.lezione) out.push('', 'La prossima volta: ' + R.lezione.charAt(0).toLowerCase() + R.lezione.slice(1));
+  if (d) out.push('', `Domani: ${d.id === 'RIPOSO' ? 'riposo' : String(d.t).replace(/^Forza [AB] · /, 'forza, ').replace(/^./, c => c.toLowerCase())}.`);
+  return out.join('\n');
+}

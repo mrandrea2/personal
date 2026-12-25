@@ -10,9 +10,10 @@ export const shiftKey = M.shift;
 export function riserva(k) {
   const w = P.weekOf(k); if (!w) return null;
   if (k === RACE.date) return { id: 'GARA', t: RACE.name };
-  const S = P.sedute(w, {}), id = w.n === w.tot ? { 2: 'Q', 4: 'RUN' }[P.wday(k)] : P.ABIT[P.wday(k)], s = id && S[id];
-  if (!s) return { id: 'RIPOSO', t: '' };
-  return { id, t: s.titolo, min: s.min, ora: '', f: s.facile ? 1 : 0, y: P.adatta(id, S, 'yellow', 'ok', M.bersagli({}, null)).titolo };
+  const B = M.bersagli({}, null), S = P.sedute(w, {}), id = w.n === w.tot ? { 2: 'Q', 4: 'RUN' }[P.wday(k)] : P.ABIT[P.wday(k)], s = id && S[id];
+  if (!s) return { id: 'RIPOSO', t: 'Riposo' };
+  const y = P.adatta(id, S, 'yellow', 'ok', B);
+  return { id, tipo: s.tipo, t: s.titolo, cosa: P.cosa(s, B), min: s.min, ora: '', f: s.facile ? 1 : 0, y: { t: y.titolo, cosa: P.cosa(y, B), min: y.min } };
 }
 export function planContext(k) {
   const w = P.weekOf(k); if (!w) return `Obiettivo: ${RACE.name} (${RACE.date}).`;
