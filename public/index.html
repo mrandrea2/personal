@@ -1013,7 +1013,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     } else {
       var H=rdy.h, hv=rdy.A?rdy.A.today:H.hrv, hrr=rdy.A?rdy.A.today/rdy.A.base7:rdy.hr, s1='<div class="stat"><b>'+(hv!=null?Math.round(hv):"—")+'</b><span class="small muted">HRV '+(rdy.A&&rdy.A.F==="hrvMat"?"mattino":"notte")+(hrr!=null?' · <span class="'+(hrr>=1?"up":"down")+'">'+pctTxt(hrr)+'</span>':'')+'</span></div>';
       var s2='<div class="stat"><b>'+(H.rhr!=null?H.rhr:"—")+'</b><span class="small muted">FC riposo'+(rdy.rd!=null?' · <span class="'+(rdy.rd<=0?"up":"down")+'">'+(rdy.rd>0?"+":"")+Math.round(rdy.rd)+'</span>':(isT?' · in giornata':''))+'</span></div>';
-      var s3='<div class="stat"><b>'+(H.sleep!=null?hm(H.sleep):"—")+'</b><span class="small muted">sonno'+(H.awake!=null?' · '+H.awake+"' sveglio":'')+(H.hrSleep!=null?' · FC sonno '+H.hrSleep:'')+'</span></div>';
+      var s3='<div class="stat"><b>'+(H.sleep!=null?hm(H.sleep):"—")+'</b><span class="small muted">sonno'+(H.sleepStima?' (stima)':'')+(H.awake!=null?' · '+H.awake+"' sveglio":'')+(H.hrSleep!=null?' · FC sonno '+H.hrSleep:'')+'</span></div>';
       var note = rdy.A&&rdy.A.hrvOnly ? "Solo l'HRV è basso: con sonno e FC a posto, dopo un giorno duro è normale. La seduta resta quella del piano." : rdy.why.length ? cap(rdy.why.join(", "))+"." : "HRV e FC a riposo nella tua norma.";
       if(H.sleep!=null && H.sleep<6 && lv!=="red") note+=" Notte spezzata: con Sofia è normale, conta di più come risponde il cuore.";
       rc.className="card ready "+lv;
@@ -1021,6 +1021,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       rc.innerHTML='<div class="label">Readiness · Apple Salute</div><div class="lvl"><span class="dot"></span><h2>'+RLAB[lv][0]+(rdy.push?" +":"")+'</h2></div><div style="font-weight:600">'+(rdy.push?"Ben recuperato: fai la seduta del piano, senza aggiungere altro.":RLAB[lv][1])+'</div>'+scoreTxt+
         '<div class="stats">'+s1+s2+s3+'</div><div class="small muted">'+esc(note)+((rdy.A||rdy.bh)?' Media 7 giorni: HRV '+Math.round(rdy.A?rdy.A.base7:rdy.bh)+(rdy.br?', FC '+Math.round(rdy.br):'')+'.':'')+'</div>'+
         (H.wk&&H.wk.length?'<div class="small">Allenamenti registrati: '+esc(H.wk.join(", "))+'</div>':'')+runLine+
+        (H.sleepStima&&isT?'<div class="small muted">Sonno stimato: la notte ha più pezzi di quanti ne manda il comando. In Comandi apri Coach e porta a 200 il limite del primo «Sonno».</div>':'')+
         controlliHTML(current)+'<div class="row">'+imp+upd+'</div><div class="small" id="hstatus">'+esc(syncMsg)+'</div>';
       if(rdy.ieri) rc.insertAdjacentHTML("afterbegin",'<div class="small" style="color:#FFC857;margin-bottom:6px">Stamattina non sono arrivati dati: uso quelli di ieri. Avvia Coach e tocca Aggiorna.</div>');
     }
