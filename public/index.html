@@ -854,7 +854,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(o.spostata){ var c=(PN.cambi&&PN.cambi.k===k?PN.cambi.l:[]).filter(function(y){return y.da===k;})[0]; if(c) h+='<div class="small"><b>'+esc(W.sedute[c.id].titolo)+':</b> '+(c.a?"spostato a "+GIORNI[fromKey(c.a).getDay()]:"questa settimana salta, e va bene così")+'.</div>'; }
       if(volley&&s.tipo==="corsa"&&!rest) h+='<div class="small">Stasera alleni: finisci almeno un\'ora prima.</div>';
       var ad=s.adattata&&!e.full&&!s.dolore&&!statoDelGiorno(k).dol, bt=(rest?"ghost":"light")+" mini", fine=e.c&&e.c.allen, A0=oggi?analysis(t):null;
-      h+='<div class="row">'+(oggi?(fine?'<span class="small"><b>Fatto ✓</b></span>':b("done-allen","Fatto ✓",rest?"ghost":"dark")):'')+(!passato&&!rest?watchHTML(d,!oggi):'')+'</div>'+(!passato&&!rest?watchNota(d):'');
+      h+='<div class="row">'+(oggi?(fine?'<span class="small"><b>Fatto ✓</b></span>':s.salta?"":b("done-allen","Fatto ✓",rest?"ghost":"dark")):'')+(!passato&&!rest?watchHTML(d,!oggi):'')+'</div>'+(!passato&&!rest?watchNota(d):'');
       if(oggi) h+='<div class="row">'+(fine?b("undo-allen","Annulla",bt):b("done-other","Ho fatto altro",bt))+(ad?b("full",A0&&A0.zone==="red"?"Mi sento bene: facile e corta":"Mi sento bene: seduta intera",bt):e.full?b("unfull","Torna al consiglio del coach",bt):'')+'</div>';
     } else if(g.stato==="saltato"&&passato){ h='<div class="label">'+lab+'</div><h2>'+esc(s?s.titolo:"Seduta")+'</h2><div class="row">'+b("done-allen","In realtà l\'ho fatta","ghost")+'</div>'; }
     else if(oggi){ // riposo: mostro cosa c'è domani
@@ -900,7 +900,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     rc.innerHTML=out;
   }
   // ---------- LA SETTIMANA ----------
-  function tipoBreve(s){ if(s.tipo==="forza") return "forza"; if(s.tipo==="recupero") return "cammina"; if(s.test) return "test"; if(s.id==="LONG") return "lungo"; if(s.id==="Q") return s.facile?"allunghi":String(s.titolo).split(" ")[0].toLowerCase(); return "facile"; }
+  function tipoBreve(s){ if(s.tipo==="forza") return "forza"; if(s.tipo==="recupero") return "riposo"; if(s.test) return "test"; if(s.id==="LONG") return "lungo"; if(s.id==="Q") return s.facile?"allunghi":String(s.titolo).split(" ")[0].toLowerCase(); return "facile"; }
   function nomeGiorno(W,g,s){ return g.id==="GARA"?"Gara · Jesolo":s&&g.stato!=="riposo"?s.titolo:g.stato==="sport"?g.nome||"Altro sport":g.stato==="fatto"?(g.id==="SPORT"?g.nome||"Altro sport":"Allenamento extra"):g.stato==="bloccato"?"Non disponibile":"Riposo"; }
   function sedutaVista(W,k){ var g=W.giorni[k], od=k===key(today())?sedutaDi(today()):null; return od&&od.s&&(g.stato==="previsto"||od.rec)?od.s:g.id&&W.sedute[g.id]||null; }
   function cella(W,k){
@@ -908,7 +908,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     if(g.id==="GARA"){ v="21,1"; t="gara"; c="key"; }
     else if(g.stato==="fatto"){ v=km?vg(km,1):"✓"; t=km?"km ✓":g.id==="SPORT"?String(g.nome||"sport").toLowerCase().slice(0,8):g.id==="A"||g.id==="B"?"forza":"fatto"; c="ok"; }
     else if(g.stato==="sport"){ v="•"; t=String(g.nome||"sport").toLowerCase().slice(0,8); c="pv"; }
-    else if(g.stato==="previsto"&&s){ v=s.id==="LONG"&&s.km&&s.tipo==="corsa"?vg(s.km)+" km":s.min+"'"; t=tipoBreve(s); c=s.tipo==="corsa"&&(s.id==="LONG"||(s.id==="Q"&&!s.facile))?"key":"pv"; }
+    else if(g.stato==="previsto"&&s){ v=s.tipo==="recupero"?"–":s.id==="LONG"&&s.km?vg(s.km)+" km":s.min+"'"; t=tipoBreve(s); c=s.tipo==="corsa"&&(s.id==="LONG"||(s.id==="Q"&&!s.facile))?"key":"pv"; }
     else if(g.stato==="saltato"){ t="saltata"; c="no"; } else if(g.stato==="bloccato"){ v="×"; t="no"; c="no"; }
     return '<button class="'+c+(k===key(today())?' oggi':'')+(pnAperto===k?' ap':'')+'" data-pg="'+k+'" aria-expanded="'+(pnAperto===k)+'" aria-label="'+esc(cap(GIORNI[d.getDay()])+" "+d.getDate()+": "+nomeGiorno(W,g,s)+(g.stato==="fatto"?", fatto":g.stato==="saltato"?", saltato":""))+'"><span class="g">'+GIORNI[d.getDay()].charAt(0).toUpperCase()+' '+d.getDate()+'</span><span class="v">'+v+'</span><span class="t">'+esc(t||" ")+'</span></button>';
   }

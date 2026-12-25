@@ -100,7 +100,7 @@
     if (r != null && r > 1.3 && st.acuto > 120 && (p == null || p > 1.05)) return { liv: 'alto', titolo: 'Carico in salita', testo: 'È la settimana più piena dell\'ultimo mese. Va bene, ma non aggiungere altro e tieni facili le prossime corse.' };
     if (r != null && r < 0.8) return { liv: 'basso', titolo: 'Carico in calo', testo: 'Stai facendo meno del solito: riparti dalle sedute del piano, senza recuperare quelle perse.' };
     if (f > 8) return { liv: 'fresco', titolo: 'Fresco', testo: 'Sei riposato: le prossime sedute puoi farle piene.' };
-    return { liv: 'ok', titolo: 'Carico in equilibrio', testo: 'Stai costruendo al ritmo giusto: continua così.' };
+    return { liv: 'ok', titolo: 'Carico in equilibrio', testo: r != null && r > 1.3 ? 'Sei sui livelli della tua settimana più piena dell\'ultimo mese: va bene, senza aggiungere altro.' : 'Gli ultimi 7 giorni sono in linea con quello a cui sei abituato.' };
   }
 
   // Minuti per intensità: facile < 90% della soglia, media 90–95%, alta oltre. Usa i dati al minuto o i km, se ci sono, altrimenti la FC media
