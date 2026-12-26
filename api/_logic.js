@@ -37,9 +37,10 @@ export function dopoAllenamento(days, k, lg, stato) {
   const S = stato || {}, C = carichi(days, k, S), pv = ((S.registro || {})[k] || {}).pv, d = (S.testi || {})[shiftKey(k, 1)] || riserva(shiftKey(k, 1)), v = n => M.vir(M.r1(n));
   const prev = lg.tipo === 'corsa' && pv ? { id: pv.id, facile: !!pv.f, test: !!pv.te, min: pv.min, km: pv.km, lavoro: pv.l, passo: M.bersagli(S.run || {}, C).facile.passo } : null;
   const R = M.analizza(lg, C, prev, M.rifPrima(C, k)), out = [R.titolo];
-  out.push([lg.km ? `${v(lg.km)} km${lg.parziale ? ' (parziali)' : ''}` : null, `${lg.min} minuti`, lg.km && !lg.parziale ? `${M.mmss(lg.min * 60 / lg.km)}/km` : null, lg.hr ? `${lg.hr} battiti` : null].filter(Boolean).join(' · '));
+  out.push([lg.km ? `${v(lg.km)} km${lg.parziale ? ' (parziali)' : ''}` : null, `${lg.min} minuti`, lg.km && !lg.parziale ? `${M.mmss(M.passo(lg))}/km` : null, lg.hr ? `${lg.hr} battiti` : null].filter(Boolean).join(' · '));
   if (R.righe.length) out.push('', ...R.righe.map(r => `${{ ok: '✓', warn: '!', bad: '!', info: '·' }[r.s]} ${r.n}: ${r.v}`));
   if (R.lezione) out.push('', 'La prossima volta: ' + R.lezione.charAt(0).toLowerCase() + R.lezione.slice(1));
+  if (lg.parziale) out.push('', 'Km incompleti: in Comandi, nelle due azioni che cercano battiti e distanza, spegni «Limite».');
   if (d) out.push('', `Domani: ${d.id === 'RIPOSO' ? 'riposo' : String(d.t).replace(/^Forza [AB] · /, 'forza, ').replace(/^./, c => c.toLowerCase())}.`);
   return out.join('\n');
 }

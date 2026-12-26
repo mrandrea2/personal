@@ -483,26 +483,49 @@ export function testoControllo(giorni, k, prima, now, pezzi, stima) {
 
 // ---- Comando «Allenamento fatto» (parte a fine allenamento sul Watch) ----
 // { fonte:"allenamento", tipo, minuti, fatica, fc_v/fc_i, dist_v/dist_i, inviato }
+// La corsa si cerca nei dati, non dall'ora in cui parte il comando: minuti con almeno 110 metri, uniti se la pausa dura al massimo 4 minuti.
+// Vale l'ultima corsa di almeno 5 minuti finita prima dell'invio.
+// Rimandare lo stesso allenamento sostituisce il precedente, anche se era sbagliato
+const stessa = (x, y) => Math.abs(y.at - x.at) < 120000 || (x.tipo === y.tipo && (globalThis.MOTORE.dubbia(x) || x.dubbi || (x.at - x.min * 60000 < y.at && y.at - y.min * 60000 < x.at)));
+export function trovaCorsa(d, invio) {
+  const bin = {}; for (const x of d) if (x.t <= invio + 60000 && x.t > invio - 20 * 3600000) { const m = Math.floor(x.t / 60000); bin[m] = (bin[m] || 0) + x.v; }
+  const mm = Object.keys(bin).map(Number).filter(m => bin[m] >= 0.11 && bin[m] < 0.5).sort((a, c) => a - c), bl = [];
+  for (const m of mm) { const u = bl[bl.length - 1]; if (u && m - u.b <= 5) { u.b = m; u.n++; } else bl.push({ a: m, b: m, n: 1 }); }
+  const x = bl.filter(q => q.n >= 5).pop(); if (!x) return null;
+  const s = d.filter(q => q.t >= (x.a - 1) * 60000 && q.t < (x.b + 2) * 60000).sort((p, q) => p.t - q.t);
+  // ai bordi tolgo i passi prima e dopo
+  let i = 0, j = s.length - 1; const v = k => s[k].v * 1000 / Math.max(1, (s[k + 1].t - s[k].t) / 1000);
+  while (i < j - 1 && v(i) < 1.6) i++; while (j > i + 1 && v(j - 1) < 1.6) j--;
+  return { da: s[i].t, a: s[j].t };
+}
 function parseWorkout(b, seen) {
-  const end = tms(b.inviato) || Date.now(), min = Math.round(one(b.minuti) || 0), rpe = Math.round(one(b.fatica) || 0);
+  let end = tms(b.inviato) || Date.now(), min = Math.round(one(b.minuti) || 0), rpe = Math.round(one(b.fatica) || 0);
   if (!(min > 0 && min < 600)) { seen.errore = 'minuti mancanti'; return {}; }
-  const start = end - min * 60000 - 3 * 60000; // 3' di margine per il salvataggio sul Watch
-  const hr = pairs(b.fc_v, b.fc_i).filter(x => x.t >= start && x.t <= end + 60000 && x.v > 40 && x.v < 220).map(x => x.v);
+  let start = end - min * 60000 - 3 * 60000; // 3' di margine per il salvataggio sul Watch
   // distanza: il Watch scrive pezzi brevi; l'unità può arrivare come «12 m» o «0,012 km»
   const dv = lines(b.dist_v), di = lines(b.dist_i), dp = [];
   for (let i = 0; i < Math.min(dv.length, di.length); i++) { const n = num1(dv[i]), t = tms(di[i]); if (n == null || t == null) continue;
     const kmv = /km/i.test(dv[i]) ? n : /\bm\b|metri|\bmi\b/i.test(dv[i]) ? (/\bmi\b/i.test(dv[i]) ? n * 1.609 : n / 1000) : (n > 50 ? n / 1000 : n); dp.push({ v: kmv, t }); }
-  const dIn = dp.filter(x => x.t >= start - 60000 && x.t <= end + 60000);
+  // iPhone e Watch insieme contano due volte: se ci sono i pezzi brevi del Watch, quelli lunghi dell'iPhone non servono
+  const brevi = dp.filter(x => x.v <= 0.06), usa = brevi.length >= 60 ? brevi : dp; dp.length = 0; dp.push(...usa.sort((a, c) => a.t - c.t));
+  const corsa = /cors|run|^c$/i.test(String(b.tipo || '').trim()), tr = corsa ? trovaCorsa(dp, end) : null, scritti = min;
+  // se i dati cominciano dentro la corsa il comando ne ha mandata solo una parte
+  const mozza = !!tr && tr.da - dp[0].t < 60000 && (tr.a - tr.da) / 60000 < scritti - 4;
+  if (tr) { end = tr.a + 5000; if (mozza) start = tr.da; else { start = tr.da; min = Math.max(1, Math.round((tr.a - tr.da) / 60000)); } }
+  const hr = pairs(b.fc_v, b.fc_i).filter(x => x.t >= start && x.t <= end + 60000 && x.v > 40 && x.v < 220).map(x => x.v);
+  const dIn = dp.filter(x => x.t >= start - (tr ? 0 : 60000) && x.t <= end + (tr ? 0 : 60000));
   const km = dIn.reduce((a, x) => a + x.v, 0);
   // se il campione più vecchio ricevuto è dentro l'allenamento, il limite del comando ha tagliato l'inizio
   const oldestD = dp.length ? Math.min(...dp.map(x => x.t)) : null, hp = pairs(b.fc_v, b.fc_i), oldestH = hp.length ? Math.min(...hp.map(x => x.t)) : null;
-  const tagliato = (oldestD != null && oldestD > start + 5 * 60000 && dIn.length) || (oldestH != null && oldestH > start + 5 * 60000);
+  const tagliato = tr ? mozza : (oldestD != null && oldestD > start + 5 * 60000 && dIn.length) || (oldestH != null && oldestH > start + 5 * 60000);
   const tt = String(b.tipo || '').trim();
   const tipo = /cors|run|^c$/i.test(tt) ? 'corsa' : /forz|strength|pesi|^f$/i.test(tt) ? 'forza' : 'altro';
+  // fermate dentro la corsa: il Watch le toglie dal tempo
+  let sec = null; if (tr && !mozza) { let f = 0; for (let i = 1; i < dIn.length; i++) { const dt = (dIn[i].t - dIn[i - 1].t) / 1000; if (dt >= 8 && dIn[i - 1].v * 1000 / dt < 0.8) f += dt; } sec = Math.round((tr.a - tr.da) / 1000 - f); min = Math.round(sec / 60); }
   const lg = { tipo, min, rpe: rpe >= 1 && rpe <= 10 ? rpe : 5, at: end, fonte: 'watch' };
   if (hr.length >= 3) { lg.hr = Math.round(hr.reduce((a, c) => a + c, 0) / hr.length); lg.hrMax = Math.round(Math.max(...hr)); }
   if (km > 0.2) lg.km = Math.round(km * 100) / 100;
-  if (tagliato) lg.parziale = true;
+  if (tagliato) lg.parziale = true; if (sec && lg.km) lg.sec = sec;
   // minuti per fascia di 5 battiti: servono per intensità e zone
   const hs = hp.filter(x => x.t >= start && x.t <= end + 60000 && x.v > 40 && x.v < 220).sort((a, c) => a.t - c.t);
   if (hs.length >= 20) { const hb = {}; hs.forEach((x, i) => { const dt = i < hs.length - 1 ? Math.min(60000, hs[i + 1].t - x.t) : 0, f = Math.floor(x.v / 5) * 5; hb[f] = (hb[f] || 0) + dt / 60000; }); for (const f of Object.keys(hb)) { hb[f] = r1(hb[f]); if (!hb[f]) delete hb[f]; } lg.hb = hb; }
@@ -513,6 +536,7 @@ function parseWorkout(b, seen) {
       while (cum >= next && ds[i].v > 0) { const tx = da + (a - da) * (next - prima) / ds[i].v, f = hs.filter(x => x.t >= t0 && x.t < tx).map(x => x.v), sec = Math.round((tx - t0) / 1000); if (sec > 120 && sec < 1200) { const x = [sec, f.length ? Math.round(f.reduce((q, w) => q + w, 0) / f.length) : 0]; if (fermo >= 10) x.push(Math.round(fermo)); sp.push(x); } fermo = 0; t0 = tx; next++; } }
     if (sp.length >= 3) lg.sp = sp;
   }
+  if (globalThis.MOTORE.dubbia(lg)) { for (const f of ['km', 'hr', 'hrMax', 'hb', 'sp', 'sec', 'parziale']) delete lg[f]; lg.dubbi = true; }
   seen.allenamento = { tipo, min, campioni_fc: hr.length, km: lg.km || 0, incompleto: !!tagliato };
   return { [romeKey(end)]: { wlog: [lg] } };
 }
@@ -682,7 +706,7 @@ export default async function handler(req, res) {
         if (v2) { sistemaVecchi(giorni, seen.campioniHRV).forEach(k => toccati.add(k)); prima = (giorni[oggi] && giorni[oggi].checks || []).slice(); }
         keys.forEach(k => {
           const prev = giorni[k] || {}, inc = incoming[k];
-          if (inc.wlog && prev.wlog) inc.wlog = [...prev.wlog.filter(x => !inc.wlog.some(y => Math.abs(y.at - x.at) < 120000)), ...inc.wlog].slice(-6);
+          if (inc.wlog && prev.wlog) inc.wlog = [...prev.wlog.filter(x => !inc.wlog.some(y => stessa(x, y))), ...inc.wlog].slice(-6);
           giorni[k] = unisciGiorno(prev, inc, ora, seen.risveglio);
         });
         for (const k of toccati) cmds.push(['HSET', KEY, k, JSON.stringify(giorni[k])]);

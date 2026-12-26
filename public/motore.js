@@ -35,10 +35,14 @@
 
   // Le sedute di un giorno: quelle del Watch, con sopra le correzioni scritte a mano. e = { log, allen, sess, fatto, fb }: la stessa forma salvata sul server
   var RPE_FB = { facile: 4, giusta: 6, dura: 8 };
+  // Una corsa a 71 battiti o a 115' al km non esiste: è il comando che ha letto il momento sbagliato. Tolgo i numeri falsi invece di giudicarli.
+  function dubbia(l) { return !!l && l.tipo === 'corsa' && l.min >= 5 && ((l.hr > 0 && l.hr < 95) || (l.km > 0 && !l.parziale && (l.min / l.km > 13 || l.min / l.km < 2.8))); }
+  function pulita(l) { if (!dubbia(l)) return l; var o = Object.assign({}, l, { dubbi: true }); ['km', 'hr', 'hrMax', 'hb', 'sp', 'sec', 'parziale'].forEach(function (f) { delete o[f]; }); return o; }
+  function ritmoDi(l) { return l && l.km && l.min ? (l.sec || l.min * 60) / l.km : null; }
   function seduteDi(wlog, e) {
-    e = e || {}; var w = (wlog || []).slice(), m = e.log && e.log.min ? e.log : null, rp = e.fb && RPE_FB[e.fb.rpe];
+    e = e || {}; var w = (wlog || []).map(pulita), m = e.log && e.log.min ? e.log : null, rp = e.fb && RPE_FB[e.fb.rpe];
     if (m) { var i = -1; w.forEach(function (x, j) { if (x.tipo === m.tipo) i = j; }); if (i < 0 && w.length === 1) i = 0;
-      var o = Object.assign({}, i >= 0 ? w[i] : {}); ['tipo', 'min', 'rpe', 'km', 'hr', 'at'].forEach(function (f) { if (m[f] != null) o[f] = m[f]; }); o.rpeStimata = false; if (m.km) delete o.parziale; o.mano = true;
+      var o = Object.assign({}, i >= 0 ? w[i] : {}); ['tipo', 'min', 'rpe', 'km', 'hr', 'at'].forEach(function (f) { if (m[f] != null) o[f] = m[f]; }); o.rpeStimata = false; if (m.km) { delete o.parziale; delete o.sec; } if (m.km || m.hr) delete o.dubbi; o.mano = true;
       if (i >= 0) w[i] = o; else w.push(o); }
     if (rp) w = w.map(function (x) { return x.rpeStimata ? Object.assign({}, x, { rpe: rp, rpeStimata: false }) : x; });
     if (!w.length && e.allen && /^(A|B|A2|RUN|Q|LONG|ALTRO|SPORT)$/.test(e.sess || '')) w.push({ tipo: /^(RUN|Q|LONG)$/.test(e.sess) ? 'corsa' : /^(ALTRO|SPORT)$/.test(e.sess) ? 'altro' : 'forza', min: (e.fatto && e.fatto.min) || 30, km: (e.fatto && e.fatto.km) || undefined, rpe: rp || 5, rpeStimata: !rp, spuntata: true });
@@ -180,8 +184,9 @@
     var L = st && st.soglia && st.soglia.bpm, o = { tipo: lg.tipo, carico: carico(lg, L), righe: [], esito: 'ok', titolo: '', lezione: '' };
     var R = function (s, n, v) { o.righe.push({ s: s, n: n, v: v }); };
     if (lg.tipo !== 'corsa') { o.titolo = lg.tipo === 'forza' ? 'Forza fatta' : 'Allenamento fatto'; return o; }
+    if (lg.dubbi) { o.esito = 'info'; o.titolo = 'Dati da completare'; o.lezione = 'Km e battiti arrivati dal comando non erano della corsa, quindi non la giudico. Scrivili qui sotto o riavvia «Allenamento».'; return o; }
     var punto = st && st.kmLento ? st.kmLento.km : null, det = dettagliFC(lg), K = chilometri(lg, punto), buoni = K.filter(function (x) { return !x.pausa; }), pause = K.filter(function (x) { return x.pausa; }), id = prev && prev.id, qual = !!id && prev.facile === false;
-    var tetto = L ? Math.round(L * 0.9) : null, f = L && lg.hr ? fasce(lg, L) : null, tot = f ? somma(f) : 0, q = tot ? f[0] / tot : null, passo = lg.km && lg.min && !lg.parziale ? lg.min * 60 / lg.km : null;
+    var tetto = L ? Math.round(L * 0.9) : null, f = L && lg.hr ? fasce(lg, L) : null, tot = f ? somma(f) : 0, q = tot ? f[0] / tot : null, passo = lg.parziale ? null : ritmoDi(lg);
     var quota = prev && prev.km && lg.km && !lg.parziale ? lg.km / prev.km : null, nome = id === 'LONG' ? 'Lungo' : 'Facile';
     var facTxt = q == null ? '' : det ? Math.round(q * 100) + '% del tempo sotto ' + tetto + ' battiti' : 'media ' + lg.hr + ' battiti, limite ' + tetto;
     // 1. lo sforzo era quello giusto?
@@ -404,5 +409,5 @@
     });
   }
 
-  G.MOTORE = { controlli: controlli, oraRoma: oraRoma, carico: carico, stato: stato, seduteDi: seduteDi, dolore: dolore, ZONE_CORPO: ZONE_CORPO, DOLORE: DOLORE, RPE_FB: RPE_FB, soglia: soglia, fasce: fasce, intensita: intensita, deriva: deriva, chilometri: chilometri, passoRif: passoRif, rifPrima: rifPrima, FC_RIF: FC_RIF, analizza: analizza, testoAnalisi: testoAnalisi, limiti: limiti, recupero: recupero, ZONE: ZONE, perche: perche, decisione: decisione, decidi: decidi, zonaGiorno: zonaGiorno, ore: ore, vir: vir, tettoKm: tettoKm, bersagli: bersagli, passiDaTesto: passiDaTesto, durataPassi: durataPassi, minutiLavoro: minutiLavoro, kmPassi: kmPassi, r1: r1, descrivi: descrivi, mmss: mmss, shift: shift };
+  G.MOTORE = { controlli: controlli, oraRoma: oraRoma, carico: carico, passo: ritmoDi, dubbia: dubbia, stato: stato, seduteDi: seduteDi, dolore: dolore, ZONE_CORPO: ZONE_CORPO, DOLORE: DOLORE, RPE_FB: RPE_FB, soglia: soglia, fasce: fasce, intensita: intensita, deriva: deriva, chilometri: chilometri, passoRif: passoRif, rifPrima: rifPrima, FC_RIF: FC_RIF, analizza: analizza, testoAnalisi: testoAnalisi, limiti: limiti, recupero: recupero, ZONE: ZONE, perche: perche, decisione: decisione, decidi: decidi, zonaGiorno: zonaGiorno, ore: ore, vir: vir, tettoKm: tettoKm, bersagli: bersagli, passiDaTesto: passiDaTesto, durataPassi: durataPassi, minutiLavoro: minutiLavoro, kmPassi: kmPassi, r1: r1, descrivi: descrivi, mmss: mmss, shift: shift };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

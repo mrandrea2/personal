@@ -456,9 +456,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   </div>
 </nav>
 
-<script src="/motore.js?v=17"></script>
-<script src="/piano.js?v=17"></script>
-<script>if(!(window.MOTORE&&MOTORE.decidi&&window.PIANO&&PIANO.cosa)&&!sessionStorage.getItem("ripara17")){sessionStorage.setItem("ripara17","1");(window.caches?caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}):Promise.resolve()).then(function(){location.reload();});}</script>
+<script src="/motore.js?v=18"></script>
+<script src="/piano.js?v=18"></script>
+<script>if(!(window.MOTORE&&MOTORE.decidi&&window.PIANO&&PIANO.cosa)&&!sessionStorage.getItem("ripara18")){sessionStorage.setItem("ripara18","1");(window.caches?caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}):Promise.resolve()).then(function(){location.reload();});}</script>
 <script>
 (function(){
   var START = new Date(2026,10,2);      // settimane contate da lunedì 2 novembre 2026
@@ -796,7 +796,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     return '<details><summary class="small">Chilometro per chilometro</summary><div class="kms"><div class="small muted"><span></span><span style="display:flex;justify-content:space-between"><span>più lento</span><span>più veloce</span></span><em>al km</em><em>battiti</em></div>'+K.map(function(x){ return '<div class="'+(x.pausa?'ps':'')+'"><span>km '+x.n+'</span><div class="tk"><i style="left:'+Math.round(mx===mn?50:(mx-x.mov)/(mx-mn)*100)+'%"></i></div><b>'+secTxt(x.mov)+'</b><em>'+(x.fc||"—")+'</em></div>'; }).join("")+'</div>'+(K.some(function(x){return x.pausa;})?'<div class="small muted" style="margin-top:8px">Il cerchio vuoto è un km con una pausa.</div>':'')+'</details>';
   }
   function reportHTML(k,lg,R){
-    var p=lg.km&&lg.min?lg.min*60/lg.km:null, n=function(v,l){ return '<div><b>'+v+'</b><span>'+l+'</span></div>'; };
+    var p=MOTORE.passo(lg), n=function(v,l){ return '<div><b>'+v+'</b><span>'+l+'</span></div>'; };
     return '<div class="tri q4">'+n(lg.km?vg(lg.km,1):"—","km"+(lg.parziale?" (parziali)":""))+n(lg.min+"'","tempo")+n(p&&p<900?secTxt(p).replace('"',''):"—","al km")+n(lg.hr||"—","battiti")+'</div>'+
       (R.righe.length?'<ul class="prove">'+R.righe.map(function(x){ return '<li class="'+x.s+'"><i title="'+ICOL[x.s]+'">'+ICO[x.s]+'</i><b>'+esc(x.n)+'</b><span>'+esc(x.v)+'</span></li>'; }).join("")+'</ul>':'')+
       '<div class="lez"><b>La prossima volta</b>'+esc(R.lezione)+'</div>'+kmHTML(lg);
@@ -1079,7 +1079,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   }
   // 4. Le corse, dalla più recente: tocca per l'analisi completa
   function rigaCorsa(k,lg){
-    var R=analisiDi(k,lg), p=lg.km&&lg.min?lg.min*60/lg.km:null;
+    var R=analisiDi(k,lg), p=MOTORE.passo(lg);
     return '<details class="corsa" data-corsa="'+k+'"><summary><i class="'+R.esito+'" title="'+ICOL[R.esito]+'">'+ICO[R.esito]+'</i><b>'+esc(R.titolo)+'</b><span class="cd">'+dataBreve(k)+'</span><span class="cn">'+[lg.km?vg(lg.km,1)+" km":lg.min+"'",p&&p<900?secTxt(p)+"/km":"",lg.hr?lg.hr+" battiti":""].filter(Boolean).join(" · ")+'</span></summary><div class="in">'+reportHTML(k,lg,R)+'</div></details>';
   }
   function corseHTML(S){
@@ -1349,11 +1349,11 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
     watchBusy=false; renderOggi();
   }
   function logLine(lg){
-    var p = lg.km&&lg.min ? lg.min*60/lg.km : null;
+    var p = MOTORE.passo(lg);
     return (lg.tipo==="corsa"?"Corsa":lg.tipo==="forza"?"Forza":"Altro")+" "+lg.min+"'"+(lg.km?" · "+String(lg.km).replace(".",",")+" km":"")+(p&&p<900?" · "+secTxt(p)+"/km":"")+(lg.parziale?" · km incompleti":"")+(lg.hr?" · FC "+lg.hr:"")+" · fatica "+lg.rpe+"/10"+(lg.rpeStimata?" (stimata)":"")+" · carico "+MOTORE.carico(lg,(statoDi(today()).soglia||{}).bpm);
   }
   function logFormHTML(e,p,L){
-    var veri=L.filter(function(x){return !x.spuntata;}); if(veri.length&&!e.editLog) return '<div class="row"><button class="btn ghost mini" data-act="editlog">Correggi i dati</button></div>'; if(!L.length&&!e.editLog) return "";
+    var veri=L.filter(function(x){return !x.spuntata&&!x.dubbi;}); if(veri.length&&!e.editLog) return '<div class="row"><button class="btn ghost mini" data-act="editlog">Correggi i dati</button></div>'; if(!L.length&&!e.editLog) return "";
     var isRunP = ["Q","LONG","RUN","RACE"].indexOf(p.id)>=0 || /corsa|lungo/i.test(p.title||"");
     var lg=e.log||{tipo:isRunP?"corsa":(p.id==="A"||p.id==="B"||p.id==="A2")?"forza":"altro", min:(e.fatto&&e.fatto.min)||"", rpe:RPE_FB[(e.fb||{}).rpe]||""};
     var t=function(v,l){ return '<button class="btn mini '+(lg.tipo===v?'gold':'ghost')+'" data-logtipo="'+v+'">'+l+'</button>'; };
