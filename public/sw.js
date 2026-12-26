@@ -1,6 +1,6 @@
 // Service worker: l'app si apre anche offline. Il coach richiede comunque la rete.
 // A ogni versione: cambiare V qui e i due ?v= in index.html. Così la pagina nuova non usa mai moduli vecchi rimasti in memoria.
-const V = 17, CACHE = 'coach-v' + V;
+const V = 18, CACHE = 'coach-v' + V;
 const ASSETS = ['/', '/index.html', `/motore.js?v=${V}`, `/piano.js?v=${V}`, '/manifest.json', '/img/andrea-sofia.jpg', '/img/sofia.jpg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {
