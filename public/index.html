@@ -456,9 +456,9 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
   </div>
 </nav>
 
-<script src="/motore.js?v=18"></script>
-<script src="/piano.js?v=18"></script>
-<script>if(!(window.MOTORE&&MOTORE.decidi&&window.PIANO&&PIANO.cosa)&&!sessionStorage.getItem("ripara18")){sessionStorage.setItem("ripara18","1");(window.caches?caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}):Promise.resolve()).then(function(){location.reload();});}</script>
+<script src="/motore.js?v=19"></script>
+<script src="/piano.js?v=19"></script>
+<script>if(!(window.MOTORE&&MOTORE.decidi&&window.PIANO&&PIANO.cosa)&&!sessionStorage.getItem("ripara19")){sessionStorage.setItem("ripara19","1");(window.caches?caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}):Promise.resolve()).then(function(){location.reload();});}</script>
 <script>
 (function(){
   var START = new Date(2026,10,2);      // settimane contate da lunedì 2 novembre 2026
@@ -890,7 +890,7 @@ ul.plain,ol.plain{margin:0;padding-left:20px} .plain li{margin:4px 0}
       if(A||h) out+='<div class="tri">'+c(ha("hrv")||ha("base"),A?Math.round(A.today):"—","HRV",A?(A.lo?"norma "+Math.round(A.lo)+"–"+Math.round(A.hi):"media "+Math.round(A.base7)):"")+
         c(ha("fc"),h&&h.rhr!=null?h.rhr:"—","battiti a riposo",A&&A.rhrBase!=null?"media "+Math.round(A.rhrBase):isT&&!(h&&h.rhr!=null)?"in giornata":"")+c(ha("sonno"),h&&h.sleep!=null?hm(h.sleep):"—","sonno"+(h&&h.sleepStima?" (stima)":""),h&&h.awake!=null?h.awake+"' sveglio":"")+'</div>';
       out+='<div>'+(A?(isT?esc(fraseRecupero(A,D.caso)):esc(cap(MOTORE.perche(A)))+'.'):isT?"Avvia Coach sull'iPhone e poi tocca ↻. Intanto vale il piano.":"Per calcolarlo servono almeno 3 notti con l'HRV.")+'</div>';
-      if(h&&h.sleepStima&&isT) out+='<div class="small muted">'+(h.sleepStima===2?'Le ore di sonno sono in eccesso: i minuti da sveglio non arrivano. In Comandi, nella prima azione «Sonno» di Coach, aggiungi il filtro Valore = Principale.':'Sonno stimato: la notte ha più pezzi di quanti ne manda il comando. In Comandi togli il limite alla prima azione «Sonno» di Coach.')+'</div>';
+      if(h&&h.sleepStima&&isT) out+='<div class="small muted">'+(h.sleepStima===3?'Ore stimate dal respiro registrato dal Watch: dal comando non arrivano tutte le fasi.':h.sleepStima===2?'Ore di sonno approssimate per eccesso: comprendono i minuti da sveglio.':'Sonno stimato: la notte ha più pezzi di quanti ne manda il comando. In Comandi togli il limite alla prima azione «Sonno» di Coach.')+'</div>';
       var K=MOTORE.controlli(h,passatiDi(d)).filter(function(x){return x.tipo!=="mattino"&&x.hrv;}), u=K[K.length-1];
       if(u) out+='<div class="small"><b>Ultimo controllo, '+u.ora+'</b> · '+(u.tipo==="libero"?'':esc(u.nome.toLowerCase())+': ')+'HRV '+Math.round(u.hrv)+(u.fc?', FC '+u.fc:'')+'</div>';
       if(isT&&(hasCheckin(e)||!logsOf(key(d)).length)) out+='<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:12px">'+(hasCheckin(e)?'<span class="small">Umore '+UMORE[e.umore-1].toLowerCase()+', energia '+ENERGIA[e.energia-1].toLowerCase()+', '+esc(doloreTxt(q))+'</span><button class="btn ghost mini" data-act="checkin">Modifica</button>':'<span class="small">'+(D.caso==="seduta"?"Come ti senti? Può cambiare la seduta.":"Come ti senti oggi?")+'</span><button class="btn gold mini" data-act="checkin">Check-in</button>')+'</div>';
