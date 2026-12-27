@@ -321,7 +321,7 @@ function sonnoRespiro(seg) {
   return m >= 120 ? { min: m, da: t[0], a: t[t.length - 1] + 5 * 60000 } : null;
 }
 // Notte salvata con una fase sola (solo REM: 1h22 di sonno e 278' sveglio): non è una notte vera
-export const notteRotta = h => !!h && h.sleep != null && !h.deep && h.awake > 60 && h.awake > h.sleep * 60;
+export const notteRotta = h => !!h && h.sleep != null && !h.sleepOk && h.awake > 60 && h.awake > h.sleep * 60;
 function parseShortcutV2(b, seen) {
   const now = tms(b.inviato) || Date.now(), k = romeKey(now), h = {};
   // sonno: sessione che finisce nelle ultime 18 ore
@@ -341,13 +341,14 @@ function parseShortcutV2(b, seen) {
       // L'elenco del comando ha un limite (40 pezzi): in una notte spezzata mancano le prime ore. Le ricostruisco sotto.
       const n = lines(b.scor_i).length; if ([40, 100, 200, 300, 500].includes(n)) tronco = Math.min(...sl.filter(x => x.l === 'core' || x.l === 'tutto').map(x => x.a));
       seen.sonno_pezzi = [n, lines(b.sdeep_i).length, lines(b.srem_i).length, lines(b.sawk_i).length];
-      // il respiro viene misurato solo durante il sonno: segna quando comincia davvero la notte
-      for (const x of pairs(b.resp_v, b.resp_i)) if (x.v > 4 && x.v < 40 && x.t >= now - 30 * 3600000 && x.t <= now) sl.push({ l: 'segno', a: x.t, e: x.t + 60000 });
     }
   } else {
     const sv = lines(b.sonno_v), si = lines(b.sonno_i), sf = lines(b.sonno_f);
     for (let i = 0; i < Math.min(sv.length, si.length, sf.length); i++) { const a = tms(si[i]), e = tms(sf[i]); if (a != null && e != null && e <= now + 600000 && e >= now - 18 * 3600000) sl.push({ l: 'sonno', a, e }); }
   }
+  // il respiro viene misurato solo durante il sonno: segna quando comincia davvero la notte
+  for (const x of pairs(b.resp_v, b.resp_i)) if (x.v > 4 && x.v < 40 && x.t >= now - 30 * 3600000 && x.t <= now) sl.push({ l: 'segno', a: x.t, e: x.t + 60000 });
+  seen.respiri = sl.filter(x => x.l === 'segno').length;
   let w0 = null, w1 = null;
   // la notte: la sessione più lunga che finisce oggi e comincia tra le 19 e le 10 (buchi < 3 ore). Un pisolino non la sostituisce.
   if (sl.length) {
@@ -357,19 +358,9 @@ function parseShortcutV2(b, seen) {
     const notti = gruppi.filter(g => { const hh = romeHour(new Date(g.l[0].a)); return romeKey(g.e) === k && (hh >= 19 || hh < 10); }).sort((p, q) => ore(q) - ore(p));
     sl.length = 0; if (notti.length) sl.push(...notti[0].l);
   }
-  // fasi mancanti: se quelle arrivate coprono molto meno del respiro, o c'è solo REM/profondo, non sono la notte
-  const respiro = sonnoRespiro(sl.filter(x => x.l === 'segno')), minFasi = unionMin(sl.filter(x => !/letto|awake|segno/.test(x.l)).map(x => [x.a, x.e]));
-  const soloFasi = sl.some(x => /rem|deep/.test(x.l)) && !sl.some(x => /core|tutto|sonno/.test(x.l));
-  if (sl.length && (soloFasi || (respiro && minFasi < respiro.min * 0.7))) {
-    seen.sonno_incompleto = 1;
-    if (respiro) {
-      const f = sl.filter(x => !/letto|awake|segno/.test(x.l)), rem = unionMin(sl.filter(x => x.l === 'rem').map(x => [x.a, x.e])), deep = unionMin(sl.filter(x => x.l === 'deep').map(x => [x.a, x.e]));
-      w0 = Math.min(respiro.da, ...f.map(x => x.a)); w1 = Math.max(respiro.a, ...f.map(x => x.e));
-      h.sleep = Math.round(respiro.min / 60 * 100) / 100; h.sleepStima = 3; h.sleepStart = romeHM(w0); h.sleepEnd = romeHM(w1);
-      if (rem) h.rem = Math.round(rem); if (deep) h.deep = Math.round(deep);
-    }
-    sl.length = 0;
-  }
+  // quanto è durata la notte secondo il respiro o, se manca, secondo tutti i pezzi arrivati: serve a controllare il risultato
+  const respiro = sonnoRespiro(sl.filter(x => x.l === 'segno')), tuttiPezzi = sl.filter(x => !/letto|awake|segno/.test(x.l)), minPezzi = unionMin(tuttiPezzi.map(x => [x.a, x.e]));
+  const conCore = sl.some(x => x.l === 'core'), conVeglia = sl.some(x => x.l === 'awake');
   if (sl.length) {
     // «A letto» copre tutta la notte e si sovrappone alle fasi: non è sonno
     const fasi = sl.filter(x => x.l !== 'segno' && x.l !== 'letto'), certe = fasi.filter(x => /deep|rem|awake/.test(x.l));
@@ -392,6 +383,16 @@ function parseShortcutV2(b, seen) {
       h.sleepStart = romeHM(w0); h.sleepEnd = romeHM(w1);
     }
   }
+  // controllo finale: se il conto delle fasi copre molto meno della notte, o c'è più veglia che sonno, quelle fasi non sono la notte
+  const conto = (h.sleep || 0) * 60, durata = respiro ? respiro.min : minPezzi;
+  if ((respiro || tuttiPezzi.length) && (conto < durata * (['core', 'deep', 'rem', 'awake'].every(f => sl.some(x => x.l === f)) ? 0.7 : 0.88) || (!respiro && conto < 150 && !(conCore && conVeglia && conto > 60 && sl.some(x => /rem|deep/.test(x.l)))) || (h.awake > 60 && h.awake > conto && !(conCore && conVeglia)))) {
+    for (const f of ['sleep', 'deep', 'rem', 'awake', 'sleepStart', 'sleepEnd', 'sleepStima', 'sleepOk']) delete h[f];
+    seen.sonno_incompleto = 1; sveglio = [];
+    if (durata >= 150 && (respiro || minPezzi > conto * 1.4)) {
+      w0 = Math.min(...tuttiPezzi.map(x => x.a), respiro ? respiro.da : Infinity); w1 = Math.max(...tuttiPezzi.map(x => x.e), respiro ? respiro.a : 0);
+      h.sleep = Math.round(durata / 60 * 100) / 100; h.sleepStima = 3; h.sleepStart = romeHM(w0); h.sleepEnd = romeHM(w1);
+    }
+  } else if (h.sleep != null && conCore && conVeglia) h.sleepOk = 1;
   const hrv = pairs(b.hrv_v, b.hrv_i).filter(x => x.v > 5 && x.v < 300 && x.t <= now + 60000);
   const fcAll = pairs(b.fc_v, b.fc_i).filter(x => x.v > 25 && x.v < 220 && x.t <= now + 60000);
   // controllo: la misura HRV più recente degli ultimi 30 minuti, con la SUA ora, e la FC di quel minuto
@@ -440,7 +441,7 @@ function parseShortcutV2(b, seen) {
 // Unisce i dati nuovi a quelli già salvati per il giorno. I controlli si aggiungono; i valori della notte non cambiano
 // per un controllo fatto più tardi, a meno che i nuovi siano più completi.
 export function unisciGiorno(prev, inc, now, risveglio) {
-  if (notteRotta(prev)) { prev = { ...prev }; for (const f of ['sleep', 'deep', 'rem', 'awake', 'sleepStart', 'sleepEnd', 'sleepStima']) delete prev[f]; }
+  if (notteRotta(prev)) { prev = { ...prev }; for (const f of ['sleep', 'deep', 'rem', 'awake', 'sleepStart', 'sleepEnd', 'sleepStima', 'sleepOk']) delete prev[f]; }
   const x = { ...inc }, no = (...f) => f.forEach(k => delete x[k]);
   const pom = romeHour(new Date(now)) >= 12;
   // Apple rifinisce le fasi nelle ore dopo il risveglio: vale il dato nuovo, salvo quando copre meno notte o è solo una stima
@@ -448,7 +449,7 @@ export function unisciGiorno(prev, inc, now, risveglio) {
     const m = t => { const [a, b] = String(t).split(':').map(Number), x = a * 60 + b; return x >= 18 * 60 ? x - 1440 : x; };
     const corto = prev.sleepStart && inc.sleepStart && (m(inc.sleepStart) > m(prev.sleepStart) + 30 || m(inc.sleepEnd) < m(prev.sleepEnd) - 30);
     if (inc.sleep != null && (inc.awake == null) && !(inc.sleepStima && !prev.sleepStima)) delete (prev = { ...prev }).awake;
-    if ((inc.sleepStima && !prev.sleepStima) || (corto && !(prev.sleepStima && !inc.sleepStima))) no('sleep', 'deep', 'rem', 'awake', 'sleepStart', 'sleepEnd', 'sleepStima');
+    if ((inc.sleepStima && !prev.sleepStima) || (corto && !(prev.sleepStima && !inc.sleepStima))) no('sleep', 'deep', 'rem', 'awake', 'sleepStart', 'sleepEnd', 'sleepStima', 'sleepOk');
   }
   for (const [f, n] of [['hrv', 'hrvN'], ['hrSleep', 'hrSleepN'], ['resp', 'respN']]) if (inc[n] != null && prev[f] != null && inc[n] < (prev[n] || 0)) no(f, n);
   // la FC a riposo di oggi, se arriva dopo mezzogiorno, non cambia il recupero già calcolato: entra nella storia domattina
@@ -486,7 +487,7 @@ export function sistemaVecchi(giorni, campioni) {
   return cambiati;
 }
 // Risposta breve mostrata dal comando Coach sull'iPhone
-export function testoControllo(giorni, k, prima, now, pezzi, stima) {
+export function testoControllo(giorni, k, prima, now, pezzi, stima, respiri) {
   const M = globalThis.MOTORE, h = giorni[k] || {}, passati = Object.keys(giorni).filter(d => d < k).sort().reverse().map(d => giorni[d]);
   const l = M.controlli(h, passati), nuovi = l.filter(c => !(prima || []).some(o => Math.abs(o.t - c.t) < 30000)), c = nuovi[nuovi.length - 1];
   const notte = [h.hrv != null ? 'HRV ' + Math.round(h.hrv) : null, h.sleep != null ? (h.sleepStima ? 'sonno circa ' : 'sonno ') + Math.floor(Math.round(h.sleep * 60) / 60) + 'h' + String(Math.round(h.sleep * 60) % 60).padStart(2, '0') : null, h.rhr != null ? 'FC a riposo ' + h.rhr : null].filter(Boolean).join(' · ');
@@ -500,8 +501,8 @@ export function testoControllo(giorni, k, prima, now, pezzi, stima) {
   }
   if (h.hrv != null || h.sleep != null) out.push('', 'Stanotte: ' + notte + '.' + (c && c.tipo !== 'mattino' ? ' Il recupero di oggi non cambia.' : ''));
   const hmin = m => m >= 60 ? Math.floor(m / 60) + 'h' + String(Math.round(m) % 60).padStart(2, '0') : Math.round(m) + "'";
-  if (h.sleep != null && h.sleepStart && h.sleepEnd) out.push(`Sonno: ${h.sleepStart}–${h.sleepEnd}${h.awake != null ? `, sveglio ${hmin(h.awake)}` : ''}${pezzi ? ` (pezzi letti ${pezzi.join(' / ')})` : ''}.`);
-  if (stima === 3) out.push('Ore stimate dal respiro: dal comando non sono arrivate tutte le fasi.');
+  if (h.sleep != null && h.sleepStart && h.sleepEnd) out.push(`Sonno: ${h.sleepStart}–${h.sleepEnd}${h.awake != null ? `, sveglio ${hmin(h.awake)}` : ''}${pezzi ? ` (pezzi letti ${pezzi.join(' / ')}, respiro ${respiri || 0})` : ''}.`);
+  if (stima === 3) out.push('Ore stimate: dal comando non sono arrivate tutte le fasi.');
   if (stima === 2) out.push('Ore approssimate per eccesso: comprendono i minuti da sveglio.');
   return out.join('\n');
 }
@@ -703,7 +704,7 @@ export default async function handler(req, res) {
       keys.push(nextDay(keys[0])); // fuso orario: includi anche "domani" UTC
       const [vals, meta, lp] = await redis(conf, [['HMGET', KEY, ...keys], ['GET', 'health:updated'], ['GET', 'health:lastpost']]);
       const days = {};
-      (vals.result || []).forEach((v, i) => { if (v) { try { const d = JSON.parse(v); if (notteRotta(d)) for (const f of ['sleep', 'deep', 'rem', 'awake', 'sleepStart', 'sleepEnd', 'sleepStima']) delete d[f]; days[keys[i]] = d; } catch {} } });
+      (vals.result || []).forEach((v, i) => { if (v) { try { const d = JSON.parse(v); if (notteRotta(d)) for (const f of ['sleep', 'deep', 'rem', 'awake', 'sleepStart', 'sleepEnd', 'sleepStima', 'sleepOk']) delete d[f]; days[keys[i]] = d; } catch {} } });
       let last = null; try { last = lp.result ? JSON.parse(lp.result) : null; } catch {}
       return res.status(200).json({ days, updated: meta.result ? +meta.result : null, last, strava, importati });
     }
@@ -755,7 +756,7 @@ export default async function handler(req, res) {
       } catch (e) { log.notifica = 'errore: ' + e.message; }
       if (v2 && !(req.query && req.query.json)) {
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        return res.status(200).send(testoControllo(giorni, oggi, prima, ora, seen.sonno_pezzi, (incoming[oggi] || {}).sleepStima));
+        return res.status(200).send(testoControllo(giorni, oggi, prima, ora, seen.sonno_pezzi, (incoming[oggi] || {}).sleepStima, seen.respiri));
       }
       // comando «Allenamento»: l'analisi della seduta appena finita
       if (seen.allenamento && !(req.query && req.query.json)) {
